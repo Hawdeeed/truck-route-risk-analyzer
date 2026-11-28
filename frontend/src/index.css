@@ -48,3 +48,62 @@
   background: #475569;
 }
 
+/* Dark Slate Theme Overrides for MapLibre GL Popups & Controls */
+.dispatch-popup .maplibregl-popup-content {
+  background: #0f172a;
+  color: #f1f5f9;
+  border: 1px solid #334155;
+  border-radius: 12px;
+  padding: 0;
+  box-shadow: 0 20px 40px -12px rgba(2, 6, 23, 0.85);
+}
+
+.dispatch-popup .maplibregl-popup-close-button {
+  color: #94a3b8;
+  font-size: 16px;
+  padding: 4px 8px;
+  right: 4px;
+  top: 4px;
+}
+
+.dispatch-popup .maplibregl-popup-close-button:hover {
+  color: #f8fafc;
+  background: transparent;
+}
+
+.dispatch-popup.maplibregl-popup-anchor-bottom .maplibregl-popup-tip {
+  border-top-color: #0f172a;
+}
+
+.dispatch-popup.maplibregl-popup-anchor-top .maplibregl-popup-tip {
+  border-bottom-color: #0f172a;
+}
+
+.dispatch-popup.maplibregl-popup-anchor-left .maplibregl-popup-tip {
+  border-right-color: #0f172a;
+}
+
+.dispatch-popup.maplibregl-popup-anchor-right .maplibregl-popup-tip {
+  border-left-color: #0f172a;
+}
+
+.maplibregl-ctrl-group {
+  background: #0f172a !important;
+  border: 1px solid #334155 !important;
+  box-shadow: 0 8px 20px rgba(2, 6, 23, 0.6) !important;
+}
+
+.maplibregl-ctrl-group button {
+  background-color: transparent !important;
+  border-bottom-color: #1e293b !important;
+}
+
+.maplibregl-ctrl-group button:hover {
+  background-color: #1e293b !important;
+}
+
+.maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+  filter: invert(0.85);
+}
+
+
