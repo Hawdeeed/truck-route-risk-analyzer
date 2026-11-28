@@ -1,5 +1,12 @@
 # Environment variables
 .env
+.env.local
+.env.*.local
+
+# Node / Frontend
+node_modules/
+dist/
+*.tsbuildinfo
 
 # Python
 __pycache__/
