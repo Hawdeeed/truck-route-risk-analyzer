@@ -1,8 +1,9 @@
 import { useRef, useState } from "react";
-import { Layers, ShieldCheck, Truck } from "lucide-react";
+import { ShieldCheck, Truck } from "lucide-react";
 import { API_BASE_URL, ApiError, analyzeRoutes } from "./api/routes";
 import DispatchForm from "./components/DispatchForm";
 import RouteCardList from "./components/RouteCardList";
+import RouteMap from "./components/RouteMap";
 import type {
   RouteAnalyzeRequest,
   RouteAnalyzeResponse,
@@ -46,9 +47,6 @@ export default function App() {
       }
     }
   }
-
-  const activeRoute =
-    analysis?.routes.find((r) => r.route_id === selectedRouteId) ?? null;
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-950 text-slate-100">
@@ -103,60 +101,13 @@ export default function App() {
           />
         </aside>
 
-        {/* Right Full-Height Map Container Placeholder */}
-        <main className="relative flex min-h-[360px] flex-1 flex-col items-center justify-center overflow-hidden bg-slate-950">
-          {/* Subtle tactical dispatch grid backdrop */}
-          <div
-            className="pointer-events-none absolute inset-0 opacity-20"
-            style={{
-              backgroundImage:
-                "linear-gradient(to right, #1e293b 1px, transparent 1px), linear-gradient(to bottom, #1e293b 1px, transparent 1px)",
-              backgroundSize: "40px 40px",
-            }}
+        {/* Right Full-Height Interactive Map Canvas */}
+        <main className="relative min-h-[380px] flex-1 overflow-hidden bg-slate-950">
+          <RouteMap
+            analysis={analysis}
+            selectedRouteId={selectedRouteId}
+            onSelectRoute={setSelectedRouteId}
           />
-
-          <div className="relative z-10 mx-4 flex max-w-md flex-col items-center rounded-2xl border border-slate-800 bg-slate-900/90 px-8 py-7 text-center shadow-2xl backdrop-blur-md">
-            <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl border border-sky-500/30 bg-sky-500/10 text-sky-400">
-              <Layers className="h-6 w-6" />
-            </div>
-            <h2 className="text-base font-semibold text-slate-100">
-              Interactive Corridor Map Canvas
-            </h2>
-            <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
-              MapLibre GL WebGL container reserved for multi-route polylines,
-              severity-coded checkpoints, and the 0–48h corridor weather
-              heatmap.
-            </p>
-
-            {activeRoute && (
-              <div className="mt-4 w-full rounded-lg border border-sky-500/30 bg-sky-950/30 px-3.5 py-2.5 font-mono text-xs text-sky-200">
-                Active Selection:{" "}
-                <span className="font-semibold text-sky-300">
-                  {activeRoute.route_id}
-                </span>{" "}
-                · {activeRoute.total_distance_miles.toFixed(1)} mi ·{" "}
-                {activeRoute.checkpoints.length} checkpoints
-              </div>
-            )}
-
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-[11px]">
-              <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-emerald-300">
-                Low
-              </span>
-              <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-amber-300">
-                Moderate
-              </span>
-              <span className="rounded-full border border-orange-500/30 bg-orange-500/10 px-2.5 py-0.5 text-orange-300">
-                High
-              </span>
-              <span className="rounded-full border border-red-500/30 bg-red-500/10 px-2.5 py-0.5 text-red-300">
-                Severe
-              </span>
-              <span className="rounded-full border border-rose-700/60 bg-rose-950/90 px-2.5 py-0.5 text-rose-200">
-                No Travel
-              </span>
-            </div>
-          </div>
         </main>
       </div>
     </div>
