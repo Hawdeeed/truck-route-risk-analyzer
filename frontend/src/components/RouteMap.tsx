@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import maplibregl, {
   type GeoJSONSource,
   type MapLayerMouseEvent,
@@ -8,9 +8,12 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import type {
   AnalyzedCheckpoint,
   AnalyzedRoute,
+  CorridorHeatmap,
   RiskLevel,
   RouteAnalyzeResponse,
 } from "../types/routing";
+import HeatmapControls, { type HeatmapMetric } from "./HeatmapControls";
+import MapLegend from "./MapLegend";
 
 interface RouteMapProps {
   analysis: RouteAnalyzeResponse | null;
@@ -78,6 +81,9 @@ const EMPTY_FEATURE_COLLECTION: GeoJSON.FeatureCollection = {
   features: [],
 };
 
+const HEATMAP_SOURCE = "weather-heatmap-source";
+const HEATMAP_LAYER = "weather-heatmap-layer";
+
 const ALT_ROUTES_SOURCE = "alt-routes-source";
 const ALT_ROUTES_HIT_LAYER = "alt-routes-hit-layer";
 const ALT_ROUTES_LINE_LAYER = "alt-routes-line-layer";
@@ -116,6 +122,68 @@ function squaredDist(lon1: number, lat1: number, lon2: number, lat2: number): nu
   return dLon * dLon + dLat * dLat;
 }
 
+function computeHeatmapIntensity(
+  windMph: number,
+  rainInHr: number,
+  snowInHr: number,
+  metric: HeatmapMetric,
+): number {
+  const windNorm = Math.min(1, Math.max(0, windMph / 60));
+  const rainNorm = Math.min(1, Math.max(0, rainInHr / 1.0));
+  const snowNorm = Math.min(1, Math.max(0, snowInHr / 3.0));
+  const precipNorm = Math.min(1, rainNorm + snowNorm);
+
+  if (metric === "wind") return windNorm;
+  if (metric === "precip") return precipNorm;
+
+  // Combined weighted severity across wind, rain, and snow
+  const weighted = 0.5 * windNorm + 0.3 * rainNorm + 0.35 * snowNorm;
+  return Math.min(1, Math.max(windNorm, precipNorm, weighted));
+}
+
+function buildHeatmapGeoJSON(
+  heatmap: CorridorHeatmap | undefined,
+  hourIndex: number,
+  metric: HeatmapMetric,
+): GeoJSON.FeatureCollection<GeoJSON.Point> {
+  if (!heatmap || !heatmap.grid_points.length) {
+    return { type: "FeatureCollection", features: [] };
+  }
+
+  const features: GeoJSON.Feature<GeoJSON.Point>[] = [];
+
+  for (const pt of heatmap.grid_points) {
+    if (!pt.hourly.length) continue;
+    const sample = pt.hourly[Math.min(hourIndex, pt.hourly.length - 1)];
+    if (!sample) continue;
+
+    const intensity = computeHeatmapIntensity(
+      sample.wind_speed_10m,
+      sample.rain,
+      sample.snowfall,
+      metric,
+    );
+
+    if (intensity <= 0.01) continue;
+
+    features.push({
+      type: "Feature",
+      properties: {
+        intensity,
+        wind_speed_10m: sample.wind_speed_10m,
+        rain: sample.rain,
+        snowfall: sample.snowfall,
+      },
+      geometry: {
+        type: "Point",
+        coordinates: [pt.lon, pt.lat],
+      },
+    });
+  }
+
+  return { type: "FeatureCollection", features };
+}
+
 /**
  * Split the active route's full GeoJSON polyline into risk-colored LineString
  * segments aligned with each checkpoint's `risk_level`.
@@ -148,7 +216,6 @@ function buildActiveRouteSegmentsGeoJSON(
     };
   }
 
-  // Monotonically match each checkpoint to its closest vertex index along the polyline.
   const vertexIndices: number[] = [];
   let searchStart = 0;
 
@@ -267,7 +334,7 @@ function buildCheckpointPopupHtml(props: Record<string, unknown>): string {
   const wind = Number(props.wind_speed_10m ?? 0).toFixed(1);
   const rain = Number(props.rain ?? 0).toFixed(2);
   const snow = Number(props.snowfall ?? 0).toFixed(2);
-  const riskLevel = (String(props.risk_level ?? "Low") as RiskLevel);
+  const riskLevel = String(props.risk_level ?? "Low") as RiskLevel;
   const reason = escapeHtml(String(props.reason ?? ""));
   const hasLoadOverride = Boolean(props.has_load_override);
   const badge = RISK_BADGE_STYLES[riskLevel] ?? RISK_BADGE_STYLES.Low;
@@ -369,9 +436,38 @@ export default function RouteMap({
   const lastFittedAnalysisRef = useRef<RouteAnalyzeResponse | null>(null);
   const onSelectRouteRef = useRef(onSelectRoute);
 
+  // Weather heatmap scrubber state (purely client-side over pre-fetched corridor_heatmap)
+  const [heatmapVisible, setHeatmapVisible] = useState(true);
+  const [heatmapMetric, setHeatmapMetric] = useState<HeatmapMetric>("combined");
+  const [hourIndex, setHourIndex] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
+
+  const heatmapHours = analysis?.corridor_heatmap?.hours ?? [];
+  const hasHeatmapData =
+    Boolean(analysis?.corridor_heatmap?.grid_points?.length) &&
+    heatmapHours.length > 0;
+  const maxHour = Math.max(0, Math.min(48, heatmapHours.length - 1));
+
   useEffect(() => {
     onSelectRouteRef.current = onSelectRoute;
   }, [onSelectRoute]);
+
+  // Reset playback and scrubber when a new corridor analysis arrives.
+  useEffect(() => {
+    setHourIndex(0);
+    setIsPlaying(false);
+  }, [analysis]);
+
+  // Play/pause loop advancing smoothly through hours 0..maxHour (looping back to 0).
+  useEffect(() => {
+    if (!isPlaying || !heatmapVisible || maxHour <= 0) return;
+
+    const timer = window.setInterval(() => {
+      setHourIndex((prev) => (prev >= maxHour ? 0 : prev + 1));
+    }, 450);
+
+    return () => window.clearInterval(timer);
+  }, [isPlaying, heatmapVisible, maxHour]);
 
   // Initialize MapLibre GL instance once.
   useEffect(() => {
@@ -385,7 +481,10 @@ export default function RouteMap({
       attributionControl: { compact: true },
     });
 
-    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+    map.addControl(
+      new maplibregl.NavigationControl({ showCompass: false }),
+      "top-right",
+    );
 
     const hoverPopup = new maplibregl.Popup({
       closeButton: false,
@@ -404,6 +503,65 @@ export default function RouteMap({
     pinnedPopupRef.current = pinnedPopup;
 
     map.on("load", () => {
+      // 0. Corridor Weather Heatmap layer (rendered BELOW routes & checkpoints)
+      map.addSource(HEATMAP_SOURCE, {
+        type: "geojson",
+        data: EMPTY_FEATURE_COLLECTION,
+      });
+
+      map.addLayer({
+        id: HEATMAP_LAYER,
+        type: "heatmap",
+        source: HEATMAP_SOURCE,
+        paint: {
+          "heatmap-weight": ["get", "intensity"],
+          "heatmap-intensity": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            3,
+            0.9,
+            8,
+            1.25,
+            12,
+            1.5,
+          ],
+          "heatmap-radius": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            3,
+            40,
+            6,
+            75,
+            9,
+            115,
+            12,
+            150,
+          ],
+          "heatmap-opacity": 0.62,
+          "heatmap-color": [
+            "interpolate",
+            ["linear"],
+            ["heatmap-density"],
+            0,
+            "rgba(2, 6, 23, 0)",
+            0.15,
+            "rgba(56, 189, 248, 0.35)",
+            0.32,
+            "rgba(16, 185, 129, 0.55)",
+            0.52,
+            "rgba(245, 158, 11, 0.72)",
+            0.72,
+            "rgba(249, 115, 22, 0.85)",
+            0.88,
+            "rgba(239, 68, 68, 0.92)",
+            1.0,
+            "rgba(153, 27, 27, 0.96)",
+          ],
+        },
+      });
+
       // 1. Alternative (non-selected) routes source & layers
       map.addSource(ALT_ROUTES_SOURCE, {
         type: "geojson",
@@ -471,7 +629,6 @@ export default function RouteMap({
         data: EMPTY_FEATURE_COLLECTION,
       });
 
-      // Outer high-contrast ring for "No Travel" checkpoints
       map.addLayer({
         id: CHECKPOINTS_NOTRAVEL_RING_LAYER,
         type: "circle",
@@ -507,7 +664,6 @@ export default function RouteMap({
         },
       });
 
-      // Click alternative route -> select it & sync sidebar
       const handleAltRouteClick = (e: MapLayerMouseEvent) => {
         const routeId = e.features?.[0]?.properties?.route_id;
         if (typeof routeId === "string" && routeId) {
@@ -525,7 +681,6 @@ export default function RouteMap({
         map.getCanvas().style.cursor = "";
       });
 
-      // Hover & click popovers on checkpoints
       const showCheckpointPopup = (
         e: MapLayerMouseEvent,
         targetPopup: maplibregl.Popup,
@@ -583,7 +738,7 @@ export default function RouteMap({
     const map = mapRef.current;
     if (!map) return;
 
-    const applyDataToMap = () => {
+    const applyRoutesToMap = () => {
       const altSource = map.getSource(ALT_ROUTES_SOURCE) as GeoJSONSource | undefined;
       const activeSource = map.getSource(ACTIVE_ROUTE_SOURCE) as GeoJSONSource | undefined;
       const cpSource = map.getSource(CHECKPOINTS_SOURCE) as GeoJSONSource | undefined;
@@ -593,7 +748,6 @@ export default function RouteMap({
       hoverPopupRef.current?.remove();
       pinnedPopupRef.current?.remove();
 
-      // Clear existing Origin/Destination pins
       markersRef.current.forEach((m) => m.remove());
       markersRef.current = [];
 
@@ -614,7 +768,6 @@ export default function RouteMap({
       activeSource.setData(buildActiveRouteSegmentsGeoJSON(activeRoute));
       cpSource.setData(buildCheckpointsGeoJSON(activeRoute.checkpoints));
 
-      // Add distinct Origin (A) and Destination (B) pins
       const originPin = new maplibregl.Marker({
         element: createPinElement("A", `Origin: ${analysis.origin.query}`, "#10b981"),
         anchor: "bottom",
@@ -631,7 +784,6 @@ export default function RouteMap({
 
       markersRef.current = [originPin, destPin];
 
-      // Auto-fit bounds whenever a new analysis loads
       if (lastFittedAnalysisRef.current !== analysis) {
         const bounds = new maplibregl.LngLatBounds();
         for (const route of analysis.routes) {
@@ -641,7 +793,7 @@ export default function RouteMap({
         }
         if (!bounds.isEmpty()) {
           map.fitBounds(bounds, {
-            padding: { top: 64, bottom: 80, left: 64, right: 64 },
+            padding: { top: 64, bottom: 130, left: 64, right: 220 },
             maxZoom: 11,
             duration: 650,
           });
@@ -651,11 +803,43 @@ export default function RouteMap({
     };
 
     if (isMapLoadedRef.current) {
-      applyDataToMap();
+      applyRoutesToMap();
     } else {
-      map.once("load", applyDataToMap);
+      map.once("load", applyRoutesToMap);
     }
   }, [analysis, selectedRouteId]);
+
+  // Sync weather heatmap layer instantaneously on the client (0 API calls while scrubbing).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    const applyHeatmapToMap = () => {
+      const heatmapSource = map.getSource(HEATMAP_SOURCE) as GeoJSONSource | undefined;
+      if (!heatmapSource || !map.getLayer(HEATMAP_LAYER)) return;
+
+      map.setLayoutProperty(
+        HEATMAP_LAYER,
+        "visibility",
+        heatmapVisible && hasHeatmapData ? "visible" : "none",
+      );
+
+      if (!analysis || !hasHeatmapData) {
+        heatmapSource.setData(EMPTY_FEATURE_COLLECTION);
+        return;
+      }
+
+      heatmapSource.setData(
+        buildHeatmapGeoJSON(analysis.corridor_heatmap, hourIndex, heatmapMetric),
+      );
+    };
+
+    if (isMapLoadedRef.current) {
+      applyHeatmapToMap();
+    } else {
+      map.once("load", applyHeatmapToMap);
+    }
+  }, [analysis, hasHeatmapData, hourIndex, heatmapMetric, heatmapVisible]);
 
   return (
     <div className="relative h-full w-full">
@@ -670,40 +854,35 @@ export default function RouteMap({
         </div>
       )}
 
-      {/* Compact Bottom-Left Risk Legend */}
-      <div className="pointer-events-auto absolute bottom-4 left-4 z-10 rounded-xl border border-slate-800 bg-slate-900/90 px-3.5 py-2.5 text-[11px] shadow-xl backdrop-blur-md">
-        <div className="mb-1.5 font-semibold uppercase tracking-wider text-[10px] text-slate-400">
-          Route Risk Legend
-        </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          {(
-            [
-              ["Low", "#10b981"],
-              ["Moderate", "#f59e0b"],
-              ["High", "#f97316"],
-              ["Severe", "#ef4444"],
-              ["No Travel", "#7f1d1d"],
-            ] as const
-          ).map(([label, hex]) => (
-            <div key={label} className="flex items-center gap-1.5 text-slate-200">
-              <span
-                className="inline-block h-2.5 w-2.5 rounded-full"
-                style={{
-                  backgroundColor: hex,
-                  boxShadow:
-                    label === "No Travel" ? "0 0 0 1.5px #fda4af" : undefined,
-                }}
-              />
-              <span>{label}</span>
-            </div>
-          ))}
-          <div className="flex items-center gap-1.5 text-slate-400">
-            <span className="inline-block w-4 border-t-2 border-dashed border-slate-500" />
-            <span>Alt Route (click)</span>
-          </div>
-        </div>
-      </div>
+      {/* Floating Top-Right Map Legend (Checkpoint Risk + Heatmap Intensity Scale) */}
+      <MapLegend
+        heatmapVisible={heatmapVisible}
+        metric={heatmapMetric}
+        hasHeatmapData={hasHeatmapData}
+      />
+
+      {/* Floating Bottom 0-48h Weather Forecast Scrubber */}
+      {hasHeatmapData && (
+        <HeatmapControls
+          hours={heatmapHours}
+          hourIndex={hourIndex}
+          isPlaying={isPlaying}
+          visible={heatmapVisible}
+          metric={heatmapMetric}
+          onHourChange={(next) => {
+            setIsPlaying(false);
+            setHourIndex(next);
+          }}
+          onTogglePlay={() => setIsPlaying((prev) => !prev)}
+          onToggleVisible={() => {
+            setHeatmapVisible((prev) => {
+              if (prev) setIsPlaying(false);
+              return !prev;
+            });
+          }}
+          onMetricChange={setHeatmapMetric}
+        />
+      )}
     </div>
   );
 }
-
