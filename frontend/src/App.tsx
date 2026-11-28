@@ -1,15 +1,55 @@
-import {
-  CloudLightning,
-  Compass,
-  Layers,
-  MapPin,
-  ShieldCheck,
-  SlidersHorizontal,
-  Truck,
-} from "lucide-react";
-import { API_BASE_URL } from "./api/routes";
+import { useRef, useState } from "react";
+import { Layers, ShieldCheck, Truck } from "lucide-react";
+import { API_BASE_URL, ApiError, analyzeRoutes } from "./api/routes";
+import DispatchForm from "./components/DispatchForm";
+import RouteCardList from "./components/RouteCardList";
+import type {
+  RouteAnalyzeRequest,
+  RouteAnalyzeResponse,
+} from "./types/routing";
 
 export default function App() {
+  const [analysis, setAnalysis] = useState<RouteAnalyzeResponse | null>(null);
+  const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+
+  async function handleAnalyze(payload: RouteAnalyzeRequest) {
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    setIsLoading(true);
+    setError(null);
+
+    try {
+      const response = await analyzeRoutes(payload, {
+        signal: controller.signal,
+      });
+      setAnalysis(response);
+      setSelectedRouteId(
+        response.recommended_route_id ?? response.routes[0]?.route_id ?? null,
+      );
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        return;
+      }
+      if (err instanceof ApiError) {
+        setError(err.message);
+      } else {
+        setError("An unexpected error occurred while analyzing routes.");
+      }
+    } finally {
+      if (abortControllerRef.current === controller) {
+        setIsLoading(false);
+      }
+    }
+  }
+
+  const activeRoute =
+    analysis?.routes.find((r) => r.route_id === selectedRouteId) ?? null;
+
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-950 text-slate-100">
       {/* Top Dispatch Header Bar */}
@@ -49,53 +89,18 @@ export default function App() {
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         {/* Left Fixed-Width Scrollable Sidebar (~420px on desktop) */}
         <aside className="dispatch-scroll flex w-full shrink-0 flex-col gap-4 overflow-y-auto border-b border-slate-800 bg-slate-900/70 p-4 lg:h-full lg:w-[420px] lg:border-r lg:border-b-0">
-          {/* Dispatch Parameters Placeholder */}
-          <section className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
-            <div className="mb-3 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <SlidersHorizontal className="h-4 w-4 text-sky-400" />
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-                  Route Parameters
-                </h2>
-              </div>
-              <span className="font-mono text-[11px] text-slate-500">
-                25 mi default
-              </span>
-            </div>
-            <div className="rounded-lg border border-dashed border-slate-800 bg-slate-900/40 px-4 py-6 text-center">
-              <MapPin className="mx-auto mb-2 h-5 w-5 text-slate-500" />
-              <p className="text-xs font-medium text-slate-300">
-                Origin, destination, departure &amp; load weight form
-              </p>
-              <p className="mt-1 text-[11px] text-slate-500">
-                Ready to connect to <code className="text-sky-400">analyzeRoutes()</code>
-              </p>
-            </div>
-          </section>
+          <DispatchForm
+            onSubmit={handleAnalyze}
+            isLoading={isLoading}
+            error={error}
+          />
 
-          {/* Route Comparison & Risk Breakdown Placeholder */}
-          <section className="flex flex-1 flex-col rounded-xl border border-slate-800 bg-slate-950/70 p-4">
-            <div className="mb-3 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <CloudLightning className="h-4 w-4 text-amber-400" />
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-                  Route Alternatives &amp; Risk Ranking
-                </h2>
-              </div>
-              <span className="font-mono text-[11px] text-slate-500">
-                Up to 3 routes
-              </span>
-            </div>
-            <div className="flex flex-1 flex-col items-center justify-center rounded-lg border border-dashed border-slate-800 bg-slate-900/40 px-4 py-10 text-center">
-              <Compass className="mb-2 h-6 w-6 text-slate-500" />
-              <p className="text-xs font-medium text-slate-300">
-                No corridor analyzed yet
-              </p>
-              <p className="mt-1 max-w-[260px] text-[11px] text-slate-500">
-                Ranked route cards, load-override warnings, and checkpoint risk breakdowns will appear here.
-              </p>
-            </div>
-          </section>
+          <RouteCardList
+            analysis={analysis}
+            selectedRouteId={selectedRouteId}
+            isLoading={isLoading}
+            onSelectRoute={setSelectedRouteId}
+          />
         </aside>
 
         {/* Right Full-Height Map Container Placeholder */}
@@ -119,8 +124,21 @@ export default function App() {
             </h2>
             <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
               MapLibre GL WebGL container reserved for multi-route polylines,
-              severity-coded checkpoints, and the 0–48h corridor weather heatmap.
+              severity-coded checkpoints, and the 0–48h corridor weather
+              heatmap.
             </p>
+
+            {activeRoute && (
+              <div className="mt-4 w-full rounded-lg border border-sky-500/30 bg-sky-950/30 px-3.5 py-2.5 font-mono text-xs text-sky-200">
+                Active Selection:{" "}
+                <span className="font-semibold text-sky-300">
+                  {activeRoute.route_id}
+                </span>{" "}
+                · {activeRoute.total_distance_miles.toFixed(1)} mi ·{" "}
+                {activeRoute.checkpoints.length} checkpoints
+              </div>
+            )}
+
             <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-[11px]">
               <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-emerald-300">
                 Low
@@ -134,7 +152,7 @@ export default function App() {
               <span className="rounded-full border border-red-500/30 bg-red-500/10 px-2.5 py-0.5 text-red-300">
                 Severe
               </span>
-              <span className="rounded-full border border-fuchsia-500/30 bg-fuchsia-500/10 px-2.5 py-0.5 text-fuchsia-300">
+              <span className="rounded-full border border-rose-700/60 bg-rose-950/90 px-2.5 py-0.5 text-rose-200">
                 No Travel
               </span>
             </div>
@@ -144,4 +162,3 @@ export default function App() {
     </div>
   );
 }
-
