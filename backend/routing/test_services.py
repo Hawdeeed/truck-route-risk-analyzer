@@ -12,6 +12,7 @@ from routing.services.geocoding import (
     DEFAULT_USER_AGENT,
     AddressNotFoundError,
     GeocodingError,
+    clear_geocode_cache,
     geocode_address,
     geocode_origin_destination,
 )
@@ -89,6 +90,21 @@ def test_geocode_origin_destination():
     origin, dest = geocode_origin_destination("Chicago, IL", "Denver, CO", session=session)
     assert origin == (pytest.approx(41.8781), pytest.approx(-87.6298))
     assert dest == (pytest.approx(39.7392), pytest.approx(-104.9903))
+
+
+def test_geocode_address_uses_lru_cache(monkeypatch):
+    clear_geocode_cache()
+    mock_get = MagicMock(
+        return_value=_mock_response([{"lat": "34.0522", "lon": "-118.2437"}])
+    )
+    monkeypatch.setattr("routing.services.geocoding._DEFAULT_SESSION.get", mock_get)
+
+    first = geocode_address("Los Angeles, CA")
+    second = geocode_address("  los angeles, ca ")
+
+    assert first == second == (pytest.approx(34.0522), pytest.approx(-118.2437))
+    assert mock_get.call_count == 1
+    clear_geocode_cache()
 
 
 # ---------------------------------------------------------------------------
