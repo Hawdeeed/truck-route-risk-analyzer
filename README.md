@@ -8,9 +8,9 @@ A full-stack logistics dispatch application that evaluates up to **3 alternative
 
 | Service | URL |
 |---|---|
-| **Frontend Dispatch Dashboard** | `https://<your-frontend-deployment-url>` *(placeholder)* |
-| **Backend REST API Base** | `https://<your-backend-deployment-url>` *(placeholder)* |
-| **Backend Health Check** | `https://<your-backend-deployment-url>/api/health/` *(placeholder)* |
+| **Frontend Dispatch Dashboard** | https://truck-route-risk-analyzer.vercel.app |
+| **Backend REST API Base** | https://truck-route-risk-analyzer.onrender.com |
+| **Backend Health Check** | https://truck-route-risk-analyzer.onrender.com/api/health/ |
 
 ---
 

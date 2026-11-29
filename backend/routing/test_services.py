@@ -279,8 +279,54 @@ def test_fetch_routes_falls_back_to_osrm_when_no_key():
     assert routes[0].provider == "osrm"
     assert routes[0].total_distance_miles == pytest.approx(30.0)
     assert len(routes[0].checkpoints) == 3  # 0, 25, 30
-    _, kwargs = session.get.call_args
+    _, kwargs = session.get.call_args_list[0]
     assert kwargs["params"]["alternatives"] == 3
+
+
+def test_osrm_supplements_to_three_distinct_routes_via_waypoints():
+    coords_main = [[-90.0, 40.0], [-90.0, 40.5], [-90.0, 41.0]]
+    coords_west = [[-90.0, 40.0], [-90.25, 40.5], [-90.0, 41.0]]
+    coords_east = [[-90.0, 40.0], [-89.75, 40.5], [-90.0, 41.0]]
+
+    def _osrm_single(coords, miles, secs):
+        return _mock_response(
+            {
+                "code": "Ok",
+                "routes": [
+                    {
+                        "geometry": {"type": "LineString", "coordinates": coords},
+                        "distance": miles * METERS_PER_MILE,
+                        "duration": secs,
+                        "legs": [
+                            {
+                                "distance": miles * METERS_PER_MILE,
+                                "duration": secs,
+                                "steps": [],
+                            }
+                        ],
+                    }
+                ],
+            }
+        )
+
+    session = MagicMock()
+    session.get.side_effect = [
+        _osrm_single(coords_main, 69.0, 3600.0),
+        _osrm_single(coords_west, 74.0, 3900.0),
+        _osrm_single(coords_east, 76.0, 4050.0),
+    ]
+
+    routes = fetch_routes(
+        (40.0, -90.0),
+        (41.0, -90.0),
+        interval_miles=25,
+        ors_api_key="",
+        session=session,
+    )
+
+    assert len(routes) == 3
+    assert [r.route_id for r in routes] == ["route_1", "route_2", "route_3"]
+    assert session.get.call_count == 3
 
 
 def test_haversine_miles_known_distance():

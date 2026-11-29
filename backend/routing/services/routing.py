@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import logging
 import math
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional, Sequence
@@ -20,12 +21,18 @@ ORS_DIRECTIONS_URL = "https://api.openrouteservice.org/v2/directions/driving-hgv
 OSRM_ROUTE_URL_TEMPLATE = (
     "https://router.project-osrm.org/route/v1/driving/{origin_lon},{origin_lat};{dest_lon},{dest_lat}"
 )
+OSRM_VIA_ROUTE_URL_TEMPLATE = (
+    "https://router.project-osrm.org/route/v1/driving/"
+    "{origin_lon},{origin_lat};{via_lon},{via_lat};{dest_lon},{dest_lat}"
+)
 
 METERS_PER_MILE = 1609.344
 EARTH_RADIUS_MILES = 3958.7613
 DEFAULT_TIMEOUT_SECONDS = 15
 DEFAULT_CACHE_TTL_SECONDS = 900
 MAX_SNAP_DISTANCE_MILES = 50.0
+MIN_DISTANCE_FOR_VIA_ALTERNATIVES_MILES = 20.0
+MAX_ALTERNATIVE_DETOUR_RATIO = 1.6
 VALID_INTERVAL_MILES = (10, 25, 50)
 DEFAULT_INTERVAL_MILES = 25
 MAX_ALTERNATIVES = 3
@@ -319,6 +326,214 @@ def _fetch_ors_routes(
     return _deduplicate_routes(routes, target_count)
 
 
+def _parse_osrm_route(raw_route: dict[str, Any], idx: int) -> Optional[RouteAlternative]:
+    raw_geometry = raw_route.get("geometry", {})
+    raw_coords = raw_geometry.get("coordinates", [])
+    if len(raw_coords) < 2:
+        return None
+
+    geometry = _normalize_geojson_linestring(raw_coords)
+    lat_lon_points = [(pt[1], pt[0]) for pt in geometry["coordinates"]]
+    encoded = polyline_codec.encode(lat_lon_points)
+
+    total_distance_miles = float(raw_route.get("distance", 0.0)) / METERS_PER_MILE
+    total_duration_seconds = float(raw_route.get("duration", 0.0))
+
+    segments: list[RouteSegment] = []
+    for leg in raw_route.get("legs", []):
+        steps = leg.get("steps") or []
+        if steps:
+            for step in steps:
+                segments.append(
+                    RouteSegment(
+                        distance_miles=float(step.get("distance", 0.0)) / METERS_PER_MILE,
+                        duration_seconds=float(step.get("duration", 0.0)),
+                        name=str(step.get("name", "")),
+                    )
+                )
+        else:
+            segments.append(
+                RouteSegment(
+                    distance_miles=float(leg.get("distance", 0.0)) / METERS_PER_MILE,
+                    duration_seconds=float(leg.get("duration", 0.0)),
+                )
+            )
+
+    return RouteAlternative(
+        route_id=f"route_{idx}",
+        provider="osrm",
+        geometry=geometry,
+        encoded_polyline=encoded,
+        total_distance_miles=total_distance_miles,
+        total_duration_seconds=total_duration_seconds,
+        segments=segments,
+    )
+
+
+def _compute_perpendicular_via_points(
+    origin: tuple[float, float],
+    destination: tuple[float, float],
+) -> list[tuple[float, float]]:
+    """Compute left/right perpendicular midpoint offsets to discover distinct highway corridors."""
+    o_lat, o_lon = origin
+    d_lat, d_lon = destination
+    mid_lat = (o_lat + d_lat) / 2.0
+    mid_lon = (o_lon + d_lon) / 2.0
+
+    vec_lat = d_lat - o_lat
+    vec_lon = d_lon - o_lon
+    length = math.hypot(vec_lat, vec_lon)
+    if length < 1e-5:
+        return []
+
+    # Unit perpendicular vector rotated 90 degrees
+    perp_lat = -vec_lon / length
+    perp_lon = vec_lat / length
+
+    # Offset ~14% of corridor span (clamped between ~5.5 mi and ~38 mi)
+    offset_deg = min(0.55, max(0.08, length * 0.14))
+
+    return [
+        (
+            max(-89.0, min(89.0, mid_lat + perp_lat * offset_deg)),
+            max(-179.0, min(179.0, mid_lon + perp_lon * offset_deg)),
+        ),
+        (
+            max(-89.0, min(89.0, mid_lat - perp_lat * offset_deg)),
+            max(-179.0, min(179.0, mid_lon - perp_lon * offset_deg)),
+        ),
+    ]
+
+
+def _route_midpoint(route: RouteAlternative) -> tuple[float, float]:
+    coords = route.geometry["coordinates"]
+    mid = coords[len(coords) // 2]
+    return (float(mid[1]), float(mid[0]))
+
+
+def _is_similar_route(candidate: RouteAlternative, existing: RouteAlternative) -> bool:
+    if candidate.encoded_polyline == existing.encoded_polyline:
+        return True
+    dist_delta = abs(candidate.total_distance_miles - existing.total_distance_miles)
+    mid_c = _route_midpoint(candidate)
+    mid_e = _route_midpoint(existing)
+    mid_delta_miles = haversine_miles(mid_c[0], mid_c[1], mid_e[0], mid_e[1])
+    return dist_delta < 1.5 and mid_delta_miles < 3.0
+
+
+def _fetch_osrm_via_route(
+    origin: tuple[float, float],
+    via_point: tuple[float, float],
+    destination: tuple[float, float],
+    *,
+    timeout: int,
+    session: Optional[requests.Session] = None,
+) -> Optional[RouteAlternative]:
+    origin_lat, origin_lon = origin
+    via_lat, via_lon = via_point
+    dest_lat, dest_lon = destination
+
+    url = OSRM_VIA_ROUTE_URL_TEMPLATE.format(
+        origin_lon=origin_lon,
+        origin_lat=origin_lat,
+        via_lon=via_lon,
+        via_lat=via_lat,
+        dest_lon=dest_lon,
+        dest_lat=dest_lat,
+    )
+    params = {
+        "alternatives": "false",
+        "overview": "full",
+        "geometries": "geojson",
+        "steps": "true",
+    }
+
+    http_client = session or requests
+    try:
+        response = http_client.get(url, params=params, timeout=timeout)
+        response.raise_for_status()
+        payload = response.json()
+    except (requests.RequestException, ValueError):
+        return None
+
+    if not isinstance(payload, dict) or payload.get("code") != "Ok":
+        return None
+
+    raw_routes = payload.get("routes") or []
+    if not raw_routes:
+        return None
+
+    parsed = _parse_osrm_route(raw_routes[0], idx=0)
+    if parsed is None:
+        return None
+
+    coords = parsed.geometry["coordinates"]
+    if (
+        haversine_miles(origin_lat, origin_lon, coords[0][1], coords[0][0]) > MAX_SNAP_DISTANCE_MILES
+        or haversine_miles(dest_lat, dest_lon, coords[-1][1], coords[-1][0]) > MAX_SNAP_DISTANCE_MILES
+    ):
+        return None
+
+    return parsed
+
+
+def _supplement_osrm_alternatives(
+    existing_routes: list[RouteAlternative],
+    origin: tuple[float, float],
+    destination: tuple[float, float],
+    *,
+    target_count: int,
+    timeout: int,
+    session: Optional[requests.Session] = None,
+) -> list[RouteAlternative]:
+    """Generate distinct corridor alternatives via lateral midpoint waypoints when OSRM returns < 3."""
+    if len(existing_routes) >= target_count:
+        return existing_routes
+
+    primary_distance = existing_routes[0].total_distance_miles
+    if primary_distance < MIN_DISTANCE_FOR_VIA_ALTERNATIVES_MILES:
+        return existing_routes
+
+    via_points = _compute_perpendicular_via_points(origin, destination)
+    if not via_points:
+        return existing_routes
+
+    candidates: list[Optional[RouteAlternative]] = []
+    if session is not None:
+        for via in via_points:
+            candidates.append(
+                _fetch_osrm_via_route(
+                    origin, via, destination, timeout=timeout, session=session
+                )
+            )
+    else:
+        with ThreadPoolExecutor(max_workers=len(via_points)) as executor:
+            futures = [
+                executor.submit(
+                    _fetch_osrm_via_route, origin, via, destination, timeout=timeout
+                )
+                for via in via_points
+            ]
+            for future in futures:
+                candidates.append(future.result())
+
+    max_allowed_miles = primary_distance * MAX_ALTERNATIVE_DETOUR_RATIO
+    combined = list(existing_routes)
+
+    for candidate in candidates:
+        if candidate is None:
+            continue
+        if candidate.total_distance_miles > max_allowed_miles:
+            continue
+        if any(_is_similar_route(candidate, ex) for ex in combined):
+            continue
+        combined.append(candidate)
+        if len(combined) >= target_count:
+            break
+
+    return _deduplicate_routes(combined, target_count)
+
+
 def _fetch_osrm_routes(
     origin: tuple[float, float],
     destination: tuple[float, float],
@@ -389,49 +604,9 @@ def _fetch_osrm_routes(
 
     routes: list[RouteAlternative] = []
     for idx, raw_route in enumerate(raw_routes, start=1):
-        raw_geometry = raw_route.get("geometry", {})
-        raw_coords = raw_geometry.get("coordinates", [])
-        if len(raw_coords) < 2:
-            continue
-
-        geometry = _normalize_geojson_linestring(raw_coords)
-        lat_lon_points = [(pt[1], pt[0]) for pt in geometry["coordinates"]]
-        encoded = polyline_codec.encode(lat_lon_points)
-
-        total_distance_miles = float(raw_route.get("distance", 0.0)) / METERS_PER_MILE
-        total_duration_seconds = float(raw_route.get("duration", 0.0))
-
-        segments: list[RouteSegment] = []
-        for leg in raw_route.get("legs", []):
-            steps = leg.get("steps") or []
-            if steps:
-                for step in steps:
-                    segments.append(
-                        RouteSegment(
-                            distance_miles=float(step.get("distance", 0.0)) / METERS_PER_MILE,
-                            duration_seconds=float(step.get("duration", 0.0)),
-                            name=str(step.get("name", "")),
-                        )
-                    )
-            else:
-                segments.append(
-                    RouteSegment(
-                        distance_miles=float(leg.get("distance", 0.0)) / METERS_PER_MILE,
-                        duration_seconds=float(leg.get("duration", 0.0)),
-                    )
-                )
-
-        routes.append(
-            RouteAlternative(
-                route_id=f"route_{idx}",
-                provider="osrm",
-                geometry=geometry,
-                encoded_polyline=encoded,
-                total_distance_miles=total_distance_miles,
-                total_duration_seconds=total_duration_seconds,
-                segments=segments,
-            )
-        )
+        parsed = _parse_osrm_route(raw_route, idx)
+        if parsed is not None:
+            routes.append(parsed)
 
     if not routes:
         raise RoutingError("OSRM returned no valid routes.")
@@ -450,7 +625,18 @@ def _fetch_osrm_routes(
             "(locations may be unreachable or separated by water)."
         )
 
-    return _deduplicate_routes(routes, target_count)
+    unique_routes = _deduplicate_routes(routes, target_count)
+    if len(unique_routes) < target_count:
+        unique_routes = _supplement_osrm_alternatives(
+            unique_routes,
+            origin,
+            destination,
+            target_count=target_count,
+            timeout=timeout,
+            session=session,
+        )
+
+    return unique_routes
 
 
 def _build_vertex_cumulative_durations(
