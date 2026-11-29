@@ -5,9 +5,16 @@ import DispatchForm from "./components/DispatchForm";
 import RouteCardList from "./components/RouteCardList";
 import RouteMap from "./components/RouteMap";
 import type {
+  AnalyzedCheckpoint,
   RouteAnalyzeRequest,
   RouteAnalyzeResponse,
 } from "./types/routing";
+
+export interface FocusedCheckpointTarget {
+  routeId: string;
+  checkpoint: AnalyzedCheckpoint;
+  nonce: number;
+}
 
 export interface DispatchErrorState {
   title: string;
@@ -61,6 +68,8 @@ function formatApiError(err: ApiError): DispatchErrorState {
 export default function App() {
   const [analysis, setAnalysis] = useState<RouteAnalyzeResponse | null>(null);
   const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
+  const [focusedCheckpoint, setFocusedCheckpoint] =
+    useState<FocusedCheckpointTarget | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<DispatchErrorState | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -72,6 +81,7 @@ export default function App() {
 
     setIsLoading(true);
     setError(null);
+    setFocusedCheckpoint(null);
 
     try {
       const response = await analyzeRoutes(payload, {
@@ -98,6 +108,14 @@ export default function App() {
         setIsLoading(false);
       }
     }
+  }
+
+  function handleFocusCheckpoint(
+    routeId: string,
+    checkpoint: AnalyzedCheckpoint,
+  ) {
+    setSelectedRouteId(routeId);
+    setFocusedCheckpoint({ routeId, checkpoint, nonce: Date.now() });
   }
 
   return (
@@ -150,6 +168,7 @@ export default function App() {
             selectedRouteId={selectedRouteId}
             isLoading={isLoading}
             onSelectRoute={setSelectedRouteId}
+            onFocusCheckpoint={handleFocusCheckpoint}
           />
         </aside>
 
@@ -158,6 +177,7 @@ export default function App() {
           <RouteMap
             analysis={analysis}
             selectedRouteId={selectedRouteId}
+            focusedCheckpoint={focusedCheckpoint}
             onSelectRoute={setSelectedRouteId}
           />
         </main>
