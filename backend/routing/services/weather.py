@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -18,9 +19,10 @@ OPEN_METEO_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 HOURLY_VARIABLES = ("wind_speed_10m", "rain", "snowfall")
 DEFAULT_TIMEOUT_SECONDS = 10
 MAX_BATCH_SIZE = 50
-GRID_PRECISION_DECIMALS = 2
+GRID_PRECISION_DECIMALS = 1
 CACHE_TTL_SECONDS = 900  # 15 minutes
 MAX_FORECAST_DAYS = 16
+RATE_LIMIT_RETRY_DELAY_SECONDS = 1.2
 
 
 class WeatherError(Exception):
@@ -29,6 +31,10 @@ class WeatherError(Exception):
 
 class WeatherTimeoutError(WeatherError):
     """Raised when the Open-Meteo API times out."""
+
+
+class WeatherRateLimitError(WeatherError):
+    """Raised when Open-Meteo returns HTTP 429 Too Many Requests."""
 
 
 @dataclass(frozen=True)
@@ -148,20 +154,39 @@ def _fetch_open_meteo_batch(
     }
 
     http_client = session or requests
-    try:
-        response = http_client.get(
-            OPEN_METEO_FORECAST_URL,
-            params=params,
-            timeout=timeout,
-        )
-        response.raise_for_status()
-        payload = response.json()
-    except requests.Timeout as exc:
-        raise WeatherTimeoutError(
-            "Weather forecast service (Open-Meteo) timed out. Please try again."
-        ) from exc
-    except (requests.RequestException, ValueError) as exc:
-        raise WeatherError(f"Open-Meteo request failed: {exc}") from exc
+    last_exc: Optional[Exception] = None
+    payload: Any = None
+
+    for attempt in range(2):
+        try:
+            response = http_client.get(
+                OPEN_METEO_FORECAST_URL,
+                params=params,
+                timeout=timeout,
+            )
+            if response.status_code == 429:
+                if attempt == 0 and session is None:
+                    time.sleep(RATE_LIMIT_RETRY_DELAY_SECONDS)
+                    continue
+                raise WeatherRateLimitError(
+                    "Weather forecast provider (Open-Meteo) is temporarily rate-limiting requests. "
+                    "Please wait a few seconds and try again."
+                )
+            response.raise_for_status()
+            payload = response.json()
+            break
+        except WeatherRateLimitError:
+            raise
+        except requests.Timeout as exc:
+            raise WeatherTimeoutError(
+                "Weather forecast service (Open-Meteo) timed out. Please try again."
+            ) from exc
+        except (requests.RequestException, ValueError) as exc:
+            last_exc = exc
+            break
+
+    if payload is None:
+        raise WeatherError(f"Open-Meteo request failed: {last_exc}") from last_exc
 
     # Open-Meteo returns a dict for 1 location and a list of dicts for >1 locations.
     if isinstance(payload, dict):
@@ -394,8 +419,8 @@ def fetch_corridor_weather_heatmap(
     *,
     departure_datetime: Optional[datetime] = None,
     hours: int = 48,
-    grid_rows: int = 6,
-    grid_cols: int = 6,
+    grid_rows: int = 4,
+    grid_cols: int = 4,
     padding_deg: float = 0.25,
     timeout: int = DEFAULT_TIMEOUT_SECONDS,
     session: Optional[requests.Session] = None,

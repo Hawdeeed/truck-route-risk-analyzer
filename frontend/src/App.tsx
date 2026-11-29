@@ -35,6 +35,13 @@ function formatApiError(err: ApiError): DispatchErrorState {
       message: err.message,
     };
   }
+  if (err.status === 429 || err.errorCode === "weather_rate_limited") {
+    return {
+      title: "Weather Provider Busy",
+      message:
+        "The live weather service is momentarily rate-limiting requests. Please wait a few seconds and try again.",
+    };
+  }
   if (err.status === 504 || err.errorCode?.endsWith("_timeout")) {
     return {
       title: "Request Timed Out",

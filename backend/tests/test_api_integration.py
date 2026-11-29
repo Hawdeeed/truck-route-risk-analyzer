@@ -203,11 +203,11 @@ def test_analyze_routes_full_happy_path_three_routes(monkeypatch):
     assert r_non_viable["is_viable"] is False
     assert r_non_viable["risk_summary"]["no_travel_miles"] > 0.0
 
-    # Corridor 0-48h heatmap verification
+    # Corridor 0-48h heatmap verification (4x4 grid = 16 points)
     heatmap = body["corridor_heatmap"]
     assert set(heatmap["bbox"].keys()) == {"min_lat", "min_lon", "max_lat", "max_lon"}
     assert len(heatmap["hours"]) == 49
-    assert len(heatmap["grid_points"]) == 36
+    assert len(heatmap["grid_points"]) == 16
     assert len(heatmap["grid_points"][0]["hourly"]) == 49
 
 
