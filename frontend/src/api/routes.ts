@@ -10,35 +10,47 @@ export type FieldValidationErrors = Record<string, string[]>;
 
 export class ApiError extends Error {
   readonly status: number;
+  readonly errorCode?: string;
   readonly fieldErrors?: FieldValidationErrors;
 
   constructor(
     message: string,
     status: number,
-    fieldErrors?: FieldValidationErrors,
+    options?: {
+      errorCode?: string;
+      fieldErrors?: FieldValidationErrors;
+    },
   ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
-    this.fieldErrors = fieldErrors;
+    this.errorCode = options?.errorCode;
+    this.fieldErrors = options?.fieldErrors;
   }
 }
 
 function parseErrorPayload(
   payload: unknown,
   status: number,
-): { message: string; fieldErrors?: FieldValidationErrors } {
+): {
+  message: string;
+  errorCode?: string;
+  fieldErrors?: FieldValidationErrors;
+} {
   if (payload && typeof payload === "object") {
     const record = payload as Record<string, unknown>;
+    const errorCode =
+      typeof record.error_code === "string" ? record.error_code : undefined;
 
     if (typeof record.detail === "string" && record.detail.trim()) {
-      return { message: record.detail };
+      return { message: record.detail, errorCode };
     }
 
     const fieldErrors: FieldValidationErrors = {};
     const messages: string[] = [];
 
     for (const [key, value] of Object.entries(record)) {
+      if (key === "error_code") continue;
       if (Array.isArray(value)) {
         const strErrors = value.map(String);
         fieldErrors[key] = strErrors;
@@ -52,6 +64,7 @@ function parseErrorPayload(
     if (messages.length > 0) {
       return {
         message: messages.join(" | "),
+        errorCode,
         fieldErrors,
       };
     }
@@ -97,7 +110,10 @@ export async function analyzeRoutes(
 
   if (!response.ok) {
     const parsed = parseErrorPayload(data, response.status);
-    throw new ApiError(parsed.message, response.status, parsed.fieldErrors);
+    throw new ApiError(parsed.message, response.status, {
+      errorCode: parsed.errorCode,
+      fieldErrors: parsed.fieldErrors,
+    });
   }
 
   return data as RouteAnalyzeResponse;

@@ -49,20 +49,45 @@ export default function RouteCardList({
         </div>
       )}
 
-      {/* Loading Skeleton */}
-      {isLoading && !analysis && (
-        <div className="space-y-3">
-          {[1, 2].map((item) => (
+      {/* Animated Loading Skeletons for 3 Route Comparison Cards */}
+      {isLoading && (
+        <div className="space-y-3" aria-busy="true" aria-label="Loading route analysis">
+          {[1, 2, 3].map((item) => (
             <div
               key={item}
-              className="animate-pulse rounded-xl border border-slate-800 bg-slate-900/60 p-4"
+              className="animate-pulse rounded-xl border border-slate-800 bg-slate-900/70 p-3.5"
             >
-              <div className="flex items-center justify-between">
-                <div className="h-4 w-28 rounded bg-slate-800" />
-                <div className="h-4 w-16 rounded bg-slate-800" />
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <div className="h-6 w-6 rounded-md bg-slate-800" />
+                  <div className="h-4 w-24 rounded bg-slate-800" />
+                  {item === 1 && (
+                    <div className="h-4 w-24 rounded-full bg-emerald-950/80" />
+                  )}
+                </div>
+                <div className="h-5 w-16 rounded-md bg-slate-800" />
               </div>
-              <div className="mt-3 h-12 rounded-lg bg-slate-800/70" />
-              <div className="mt-3 h-2.5 w-full rounded-full bg-slate-800" />
+              <div className="mt-3 grid grid-cols-3 gap-2 rounded-lg border border-slate-800/70 bg-slate-950/60 px-2.5 py-2.5">
+                <div className="space-y-1.5">
+                  <div className="h-2.5 w-12 rounded bg-slate-800" />
+                  <div className="h-3.5 w-16 rounded bg-slate-700/80" />
+                </div>
+                <div className="space-y-1.5">
+                  <div className="h-2.5 w-14 rounded bg-slate-800" />
+                  <div className="h-3.5 w-14 rounded bg-slate-700/80" />
+                </div>
+                <div className="space-y-1.5">
+                  <div className="h-2.5 w-12 rounded bg-slate-800" />
+                  <div className="h-3.5 w-20 rounded bg-slate-700/80" />
+                </div>
+              </div>
+              <div className="mt-3 space-y-2">
+                <div className="h-2.5 w-full rounded-full bg-slate-800" />
+                <div className="flex gap-3">
+                  <div className="h-2.5 w-16 rounded bg-slate-800" />
+                  <div className="h-2.5 w-20 rounded bg-slate-800" />
+                </div>
+              </div>
             </div>
           ))}
         </div>
@@ -83,7 +108,7 @@ export default function RouteCardList({
       )}
 
       {/* Ranked Route Cards */}
-      {analysis && analysis.routes.length > 0 && (
+      {!isLoading && analysis && analysis.routes.length > 0 && (
         <div className="space-y-3">
           {analysis.routes.map((route) => {
             const isRecommended =

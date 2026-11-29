@@ -8,15 +8,29 @@ from .serializers import RouteAnalyzeRequestSerializer
 from .services.geocoding import (
     AddressNotFoundError,
     GeocodingError,
+    GeocodingTimeoutError,
     geocode_origin_destination,
 )
 from .services.risk_engine import analyze_and_rank_routes
-from .services.routing import RoutingError, fetch_routes
+from .services.routing import (
+    RoutingError,
+    RoutingTimeoutError,
+    UnreachableRouteError,
+    fetch_routes,
+)
 from .services.weather import (
     WeatherError,
+    WeatherTimeoutError,
     fetch_corridor_weather_heatmap,
     fetch_weather_for_routes,
 )
+
+
+def _error_response(error_code: str, detail: str, http_status: int) -> Response:
+    return Response(
+        {"error_code": error_code, "detail": detail},
+        status=http_status,
+    )
 
 
 @api_view(["GET"])
@@ -41,9 +55,23 @@ def analyze_routes(request):
             origin_query, destination_query
         )
     except AddressNotFoundError as exc:
-        return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return _error_response(
+            "address_not_found",
+            str(exc),
+            status.HTTP_400_BAD_REQUEST,
+        )
+    except GeocodingTimeoutError as exc:
+        return _error_response(
+            "geocoding_timeout",
+            str(exc),
+            status.HTTP_504_GATEWAY_TIMEOUT,
+        )
     except GeocodingError as exc:
-        return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+        return _error_response(
+            "geocoding_error",
+            str(exc),
+            status.HTTP_502_BAD_GATEWAY,
+        )
 
     try:
         routes = fetch_routes(
@@ -52,8 +80,24 @@ def analyze_routes(request):
             departure_datetime=departure_dt,
             interval_miles=interval_miles,
         )
+    except UnreachableRouteError as exc:
+        return _error_response(
+            "unreachable_route",
+            str(exc),
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+        )
+    except RoutingTimeoutError as exc:
+        return _error_response(
+            "routing_timeout",
+            str(exc),
+            status.HTTP_504_GATEWAY_TIMEOUT,
+        )
     except RoutingError as exc:
-        return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+        return _error_response(
+            "routing_error",
+            str(exc),
+            status.HTTP_502_BAD_GATEWAY,
+        )
 
     try:
         weather_by_route = fetch_weather_for_routes(routes)
@@ -61,8 +105,18 @@ def analyze_routes(request):
             routes,
             departure_datetime=departure_dt,
         )
+    except WeatherTimeoutError as exc:
+        return _error_response(
+            "weather_timeout",
+            str(exc),
+            status.HTTP_504_GATEWAY_TIMEOUT,
+        )
     except WeatherError as exc:
-        return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+        return _error_response(
+            "weather_error",
+            str(exc),
+            status.HTTP_502_BAD_GATEWAY,
+        )
 
     analysis = analyze_and_rank_routes(
         routes,
