@@ -1,19 +1,29 @@
 @import "tailwindcss";
 
 @theme {
-  /* Dark Slate Logistics Dispatch Palette */
-  --color-dispatch-bg: #020617;
-  --color-dispatch-surface: #0f172a;
-  --color-dispatch-elevated: #1e293b;
-  --color-dispatch-border: #334155;
-  --color-dispatch-accent: #38bdf8;
+  /* Precision Ops Monochrome Chrome Palette */
+  --color-canvas: #09090b;
+  --color-surface: #111114;
+  --color-card: #141418;
+  --color-recessed: #18181b;
+  --color-divider: #1e1e22;
+  --color-border: #27272a;
+  --color-border-hover: #3f3f46;
+  --color-border-active: #52525b;
+  --color-ink: #fafafa;
+  --color-ink-secondary: #a1a1aa;
+  --color-ink-muted: #71717a;
 
-  /* Risk Severity Tokens */
+  /* Semantic Weather Risk Tokens */
   --color-risk-low: #10b981;
   --color-risk-moderate: #f59e0b;
   --color-risk-high: #f97316;
   --color-risk-severe: #ef4444;
-  --color-risk-notravel: #c026d3;
+  --color-risk-notravel: #881337;
+
+  /* Typography */
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 @layer base {
@@ -24,86 +34,113 @@
     width: 100%;
     margin: 0;
     padding: 0;
-    background-color: var(--color-dispatch-bg);
-    color: #f1f5f9;
-    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
   }
 }
 
-/* Subtle dark scrollbar for dispatch sidebar */
+/* Monochrome hairline scrollbar */
 .dispatch-scroll::-webkit-scrollbar {
   width: 6px;
 }
 
 .dispatch-scroll::-webkit-scrollbar-track {
-  background: #0f172a;
+  background: #111114;
 }
 
 .dispatch-scroll::-webkit-scrollbar-thumb {
-  background: #334155;
-  border-radius: 9999px;
+  background: #27272a;
 }
 
 .dispatch-scroll::-webkit-scrollbar-thumb:hover {
-  background: #475569;
+  background: #3f3f46;
 }
 
-/* Dark Slate Theme Overrides for MapLibre GL Popups & Controls */
+/* Monochrome range slider track & thumb */
+.ops-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 2px;
+  outline: none;
+}
+
+.ops-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: #fafafa;
+  border: 1px solid #09090b;
+  cursor: pointer;
+}
+
+.ops-range::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: #fafafa;
+  border: 1px solid #09090b;
+  cursor: pointer;
+}
+
+/* Monochrome Overrides for MapLibre GL Popups & Controls */
 .dispatch-popup .maplibregl-popup-content {
-  background: #0f172a;
-  color: #f1f5f9;
-  border: 1px solid #334155;
-  border-radius: 12px;
+  background: #111114;
+  color: #fafafa;
+  border: 1px solid #27272a;
+  border-radius: 6px;
   padding: 0;
-  box-shadow: 0 20px 40px -12px rgba(2, 6, 23, 0.85);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
 }
 
 .dispatch-popup .maplibregl-popup-close-button {
-  color: #94a3b8;
+  color: #71717a;
   font-size: 16px;
   padding: 4px 8px;
-  right: 4px;
-  top: 4px;
+  right: 2px;
+  top: 2px;
 }
 
 .dispatch-popup .maplibregl-popup-close-button:hover {
-  color: #f8fafc;
+  color: #fafafa;
   background: transparent;
 }
 
 .dispatch-popup.maplibregl-popup-anchor-bottom .maplibregl-popup-tip {
-  border-top-color: #0f172a;
+  border-top-color: #111114;
 }
 
 .dispatch-popup.maplibregl-popup-anchor-top .maplibregl-popup-tip {
-  border-bottom-color: #0f172a;
+  border-bottom-color: #111114;
 }
 
 .dispatch-popup.maplibregl-popup-anchor-left .maplibregl-popup-tip {
-  border-right-color: #0f172a;
+  border-right-color: #111114;
 }
 
 .dispatch-popup.maplibregl-popup-anchor-right .maplibregl-popup-tip {
-  border-left-color: #0f172a;
+  border-left-color: #111114;
 }
 
 .maplibregl-ctrl-group {
-  background: #0f172a !important;
-  border: 1px solid #334155 !important;
-  box-shadow: 0 8px 20px rgba(2, 6, 23, 0.6) !important;
+  background: #111114 !important;
+  border: 1px solid #27272a !important;
+  border-radius: 6px !important;
+  box-shadow: none !important;
 }
 
 .maplibregl-ctrl-group button {
   background-color: transparent !important;
-  border-bottom-color: #1e293b !important;
+  border-bottom-color: #27272a !important;
 }
 
 .maplibregl-ctrl-group button:hover {
-  background-color: #1e293b !important;
+  background-color: #18181b !important;
 }
 
 .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
-  filter: invert(0.85);
+  filter: invert(0.9);
 }
-
-

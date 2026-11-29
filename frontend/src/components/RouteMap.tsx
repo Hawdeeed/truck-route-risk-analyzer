@@ -342,44 +342,43 @@ function buildCheckpointPopupHtml(props: Record<string, unknown>): string {
   const badge = RISK_BADGE_STYLES[riskLevel] ?? RISK_BADGE_STYLES.Low;
 
   const overrideBanner = hasLoadOverride
-    ? `<div style="margin-top:8px;padding:6px 8px;border-radius:6px;background:rgba(249,115,22,0.16);border:1px solid rgba(249,115,22,0.45);color:#fed7aa;font-size:11px;font-weight:600;display:flex;align-items:center;gap:6px;">
-         <span>⚠</span>
-         <span>Load Weight Override Active</span>
+    ? `<div style="margin-top:8px;padding:5px 8px;border-radius:4px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.35);color:#fcd34d;font-family:'IBM Plex Mono',ui-monospace,monospace;font-size:10px;font-weight:500;letter-spacing:0.04em;text-transform:uppercase;">
+         Load Weight Override Active
        </div>`
     : "";
 
   return `
-    <div style="min-width:240px;max-width:290px;padding:12px 14px;font-family:Inter,ui-sans-serif,system-ui,sans-serif;">
+    <div style="min-width:236px;max-width:284px;padding:11px 13px;font-family:'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif;">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-right:16px;">
-        <span style="font-family:ui-monospace,monospace;font-size:12px;font-weight:700;color:#e2e8f0;">
+        <span style="font-family:'IBM Plex Mono',ui-monospace,monospace;font-size:12px;font-weight:500;color:#fafafa;">
           Mile ${mile}
         </span>
-        <span style="font-size:11px;font-weight:600;padding:2px 8px;border-radius:9999px;background:${badge.bg};border:1px solid ${badge.border};color:${badge.text};">
+        <span style="font-family:'IBM Plex Mono',ui-monospace,monospace;font-size:10px;font-weight:500;padding:2px 6px;border-radius:4px;background:${badge.bg};border:1px solid ${badge.border};color:${badge.text};">
           ${escapeHtml(riskLevel)}
         </span>
       </div>
-      <div style="margin-top:3px;font-size:11px;color:#94a3b8;">
-        ETA: <span style="color:#cbd5e1;font-weight:500;">${escapeHtml(etaStr)}</span>
+      <div style="margin-top:3px;font-family:'IBM Plex Mono',ui-monospace,monospace;font-size:11px;color:#71717a;">
+        ETA <span style="color:#d4d4d8;">${escapeHtml(etaStr)}</span>
       </div>
 
-      <div style="margin-top:10px;display:grid;grid-template-columns:repeat(3,1fr);gap:6px;background:#020617;border:1px solid #1e293b;border-radius:8px;padding:7px 8px;text-align:center;">
-        <div>
-          <div style="font-size:9px;text-transform:uppercase;letter-spacing:0.05em;color:#64748b;">Wind</div>
-          <div style="margin-top:2px;font-family:ui-monospace,monospace;font-size:11px;font-weight:600;color:#f1f5f9;">${wind} <span style="color:#64748b;font-weight:400;">mph</span></div>
+      <div style="margin-top:9px;display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:#27272a;border:1px solid #27272a;border-radius:4px;overflow:hidden;text-align:center;">
+        <div style="background:#18181b;padding:6px 4px;">
+          <div style="font-size:9px;text-transform:uppercase;letter-spacing:0.06em;color:#71717a;">Wind</div>
+          <div style="margin-top:2px;font-family:'IBM Plex Mono',ui-monospace,monospace;font-size:11px;font-weight:500;color:#fafafa;">${wind}<span style="color:#71717a;font-weight:400;"> mph</span></div>
         </div>
-        <div>
-          <div style="font-size:9px;text-transform:uppercase;letter-spacing:0.05em;color:#64748b;">Rain</div>
-          <div style="margin-top:2px;font-family:ui-monospace,monospace;font-size:11px;font-weight:600;color:#f1f5f9;">${rain} <span style="color:#64748b;font-weight:400;">in/h</span></div>
+        <div style="background:#18181b;padding:6px 4px;">
+          <div style="font-size:9px;text-transform:uppercase;letter-spacing:0.06em;color:#71717a;">Rain</div>
+          <div style="margin-top:2px;font-family:'IBM Plex Mono',ui-monospace,monospace;font-size:11px;font-weight:500;color:#fafafa;">${rain}<span style="color:#71717a;font-weight:400;"> in/h</span></div>
         </div>
-        <div>
-          <div style="font-size:9px;text-transform:uppercase;letter-spacing:0.05em;color:#64748b;">Snow</div>
-          <div style="margin-top:2px;font-family:ui-monospace,monospace;font-size:11px;font-weight:600;color:#f1f5f9;">${snow} <span style="color:#64748b;font-weight:400;">in/h</span></div>
+        <div style="background:#18181b;padding:6px 4px;">
+          <div style="font-size:9px;text-transform:uppercase;letter-spacing:0.06em;color:#71717a;">Snow</div>
+          <div style="margin-top:2px;font-family:'IBM Plex Mono',ui-monospace,monospace;font-size:11px;font-weight:500;color:#fafafa;">${snow}<span style="color:#71717a;font-weight:400;"> in/h</span></div>
         </div>
       </div>
 
       ${overrideBanner}
 
-      <div style="margin-top:8px;font-size:11px;line-height:1.45;color:#cbd5e1;">
+      <div style="margin-top:8px;font-size:11px;line-height:1.45;color:#a1a1aa;">
         ${reason}
       </div>
     </div>
@@ -430,17 +429,16 @@ function createTruckMarkerElement(): HTMLDivElement {
   outer.style.zIndex = "30";
 
   const pill = document.createElement("div");
-  pill.style.width = "32px";
-  pill.style.height = "32px";
-  pill.style.borderRadius = "9999px";
-  pill.style.background = "#0ea5e9";
-  pill.style.border = "2.5px solid #f8fafc";
-  pill.style.boxShadow =
-    "0 0 0 5px rgba(14,165,233,0.28), 0 8px 20px rgba(2,6,23,0.85)";
+  pill.style.width = "28px";
+  pill.style.height = "28px";
+  pill.style.borderRadius = "6px";
+  pill.style.background = "#fafafa";
+  pill.style.border = "1.5px solid #27272a";
+  pill.style.boxShadow = "0 2px 6px rgba(0,0,0,0.55)";
   pill.style.display = "flex";
   pill.style.alignItems = "center";
   pill.style.justifyContent = "center";
-  pill.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#020617" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/></svg>`;
+  pill.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#09090b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/></svg>`;
 
   outer.appendChild(pill);
   return outer;
@@ -880,7 +878,7 @@ export default function RouteMap({
         .addTo(map);
 
       const destPin = new maplibregl.Marker({
-        element: createPinElement("B", `Destination: ${analysis.destination.query}`, "#38bdf8"),
+        element: createPinElement("B", `Destination: ${analysis.destination.query}`, "#fafafa"),
         anchor: "bottom",
       })
         .setLngLat([analysis.destination.lon, analysis.destination.lat])
@@ -1026,11 +1024,11 @@ export default function RouteMap({
     <div className="relative h-full w-full">
       <div ref={containerRef} className="h-full w-full" />
 
-      {/* Top Empty-State Floating Hint */}
+      {/* Top Empty-State Hint */}
       {!analysis && (
-        <div className="pointer-events-none absolute top-4 left-1/2 z-10 -translate-x-1/2">
-          <div className="rounded-full border border-slate-700/80 bg-slate-900/90 px-4 py-1.5 text-xs font-medium text-slate-300 shadow-lg backdrop-blur-md">
-            Select a preset corridor or enter origin &amp; destination to analyze weather risk
+        <div className="pointer-events-none absolute top-3 left-3 z-10">
+          <div className="rounded-md border border-[#27272A] bg-[#111114]/90 px-3 py-1.5 text-xs text-[#A1A1AA] backdrop-blur-md">
+            Enter an origin and destination to plot corridor routes and weather risk.
           </div>
         </div>
       )}

@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
-import { ShieldCheck, Truck } from "lucide-react";
-import { API_BASE_URL, ApiError, analyzeRoutes } from "./api/routes";
+import { Truck } from "lucide-react";
+import { ApiError, analyzeRoutes } from "./api/routes";
 import DispatchForm from "./components/DispatchForm";
 import RouteCardList from "./components/RouteCardList";
 import RouteMap from "./components/RouteMap";
@@ -119,44 +119,27 @@ export default function App() {
   }
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-950 text-slate-100">
-      {/* Top Dispatch Header Bar */}
-      <header className="flex h-14 shrink-0 items-center justify-between border-b border-slate-800 bg-slate-900/90 px-4 backdrop-blur-sm">
-        <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-sky-500/30 bg-sky-500/15 text-sky-400">
-            <Truck className="h-5 w-5" />
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#09090B] text-[#FAFAFA]">
+      {/* Monochrome Base Header */}
+      <header className="flex h-12 shrink-0 items-center justify-between border-b border-[#27272A] bg-[#09090B] px-4">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex items-center gap-2">
+            <Truck className="h-4 w-4 shrink-0 text-[#FAFAFA]" />
+            <h1 className="text-sm font-semibold tracking-tight text-[#FAFAFA]">
+              RouteGuard
+            </h1>
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-sm font-semibold tracking-tight text-slate-100">
-                RouteGuard Dispatch
-              </h1>
-              <span className="rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-sky-400">
-                Weather-Aware Routing
-              </span>
-            </div>
-            <p className="text-xs text-slate-400">
-              Corridor Weather Risk &amp; Heavy-Load Viability Console
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-3 text-xs">
-          <div className="hidden items-center gap-2 rounded-md border border-slate-800 bg-slate-950/80 px-2.5 py-1.5 font-mono text-slate-400 sm:flex">
-            <span className="h-2 w-2 rounded-full bg-emerald-400" />
-            <span>API: {API_BASE_URL}</span>
-          </div>
-          <div className="flex items-center gap-1.5 rounded-md border border-slate-800 bg-slate-950/80 px-2.5 py-1.5 text-slate-300">
-            <ShieldCheck className="h-3.5 w-3.5 text-sky-400" />
-            <span className="font-medium">Dispatch Ready</span>
-          </div>
+          <span className="h-3.5 w-px bg-[#27272A]" aria-hidden="true" />
+          <p className="truncate text-xs text-[#71717A]">
+            Weather-Aware Truck Route Dispatch
+          </p>
         </div>
       </header>
 
       {/* Two-Column Main Workspace */}
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        {/* Left Fixed-Width Scrollable Sidebar (~420px on desktop) */}
-        <aside className="dispatch-scroll flex w-full shrink-0 flex-col gap-4 overflow-y-auto border-b border-slate-800 bg-slate-900/70 p-4 lg:h-full lg:w-[420px] lg:border-r lg:border-b-0">
+        {/* Left Fixed-Width Scrollable Sidebar */}
+        <aside className="dispatch-scroll flex w-full shrink-0 flex-col overflow-y-auto border-b border-[#27272A] bg-[#111114] lg:h-full lg:w-[420px] lg:border-r lg:border-b-0">
           <DispatchForm
             onSubmit={handleAnalyze}
             isLoading={isLoading}
@@ -173,7 +156,7 @@ export default function App() {
         </aside>
 
         {/* Right Full-Height Interactive Map Canvas */}
-        <main className="relative min-h-[380px] flex-1 overflow-hidden bg-slate-950">
+        <main className="relative min-h-[380px] flex-1 overflow-hidden bg-[#09090B]">
           <RouteMap
             analysis={analysis}
             selectedRouteId={selectedRouteId}
