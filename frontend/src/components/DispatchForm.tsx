@@ -5,6 +5,7 @@ import type {
   RouteAnalyzeRequest,
   SamplingIntervalMiles,
 } from "../types/routing";
+import LocationAutocomplete from "./LocationAutocomplete";
 
 interface DispatchFormProps {
   onSubmit: (payload: RouteAnalyzeRequest) => Promise<void>;
@@ -121,41 +122,23 @@ export default function DispatchForm({
         </div>
 
         <div className="space-y-2.5">
-          <div>
-            <label
-              htmlFor="origin-input"
-              className="mb-1 block text-[11px] font-medium text-[#A1A1AA]"
-            >
-              Origin
-            </label>
-            <input
-              id="origin-input"
-              type="text"
-              value={origin}
-              onChange={(e) => setOrigin(e.target.value)}
-              placeholder="City, State"
-              disabled={isLoading}
-              className="w-full rounded-md border border-[#27272A] bg-[#18181B] px-2.5 py-1.5 text-sm text-[#FAFAFA] placeholder-[#52525B] transition-colors hover:border-[#3F3F46] focus:border-[#52525B] focus:outline-none disabled:opacity-60"
-            />
-          </div>
+          <LocationAutocomplete
+            id="origin-input"
+            label="Origin"
+            value={origin}
+            placeholder="Search city, state"
+            disabled={isLoading}
+            onChange={setOrigin}
+          />
 
-          <div>
-            <label
-              htmlFor="destination-input"
-              className="mb-1 block text-[11px] font-medium text-[#A1A1AA]"
-            >
-              Destination
-            </label>
-            <input
-              id="destination-input"
-              type="text"
-              value={destination}
-              onChange={(e) => setDestination(e.target.value)}
-              placeholder="City, State"
-              disabled={isLoading}
-              className="w-full rounded-md border border-[#27272A] bg-[#18181B] px-2.5 py-1.5 text-sm text-[#FAFAFA] placeholder-[#52525B] transition-colors hover:border-[#3F3F46] focus:border-[#52525B] focus:outline-none disabled:opacity-60"
-            />
-          </div>
+          <LocationAutocomplete
+            id="destination-input"
+            label="Destination"
+            value={destination}
+            placeholder="Search city, state"
+            disabled={isLoading}
+            onChange={setDestination}
+          />
 
           {/* Compact Preset Corridor Chips */}
           <div className="flex flex-wrap gap-1.5 pt-0.5">
@@ -302,21 +285,14 @@ export default function DispatchForm({
         {displayError && (
           <div
             role="alert"
-            className="flex items-start gap-2 rounded-md border border-red-500/35 bg-red-950/35 px-3 py-2 text-xs text-red-100"
+            className="flex items-start gap-2 rounded-md border border-red-500/35 bg-red-950/35 px-3 py-2.5 text-xs text-red-100"
           >
             <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-400" />
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="font-medium text-red-200">
-                  {displayError.title}
-                </span>
-                {displayError.status ? (
-                  <span className="font-mono text-[10px] tabular-nums text-red-300">
-                    HTTP {displayError.status}
-                  </span>
-                ) : null}
+              <div className="font-medium text-red-200">
+                {displayError.title}
               </div>
-              <p className="mt-0.5 leading-snug text-red-200/80">
+              <p className="mt-0.5 leading-snug text-red-200/85">
                 {displayError.message}
               </p>
             </div>

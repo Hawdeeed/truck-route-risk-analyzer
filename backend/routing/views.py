@@ -80,10 +80,13 @@ def analyze_routes(request):
             departure_datetime=departure_dt,
             interval_miles=interval_miles,
         )
-    except UnreachableRouteError as exc:
+    except UnreachableRouteError:
         return _error_response(
             "unreachable_route",
-            str(exc),
+            (
+                f"Cannot calculate a truck route from '{origin_query}' to '{destination_query}'. "
+                "Both locations must be connected by road on the same landmass."
+            ),
             status.HTTP_422_UNPROCESSABLE_ENTITY,
         )
     except RoutingTimeoutError as exc:
