@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import math
-import threading
-import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Optional, Sequence
 
 import requests
+from django.conf import settings
+from django.core.cache import cache
 
 from .routing import Checkpoint, RouteAlternative
 
@@ -25,6 +25,10 @@ MAX_FORECAST_DAYS = 16
 
 class WeatherError(Exception):
     """Raised when Open-Meteo weather fetching or parsing fails."""
+
+
+class WeatherTimeoutError(WeatherError):
+    """Raised when the Open-Meteo API times out."""
 
 
 @dataclass(frozen=True)
@@ -47,7 +51,6 @@ class CheckpointWeather:
 
 @dataclass(frozen=True)
 class _CachedForecast:
-    expires_at: float
     forecast_days: int
     times: tuple[datetime, ...]
     wind_speed_10m: tuple[float, ...]
@@ -55,14 +58,20 @@ class _CachedForecast:
     snowfall: tuple[float, ...]
 
 
-_CACHE_LOCK = threading.Lock()
-_WEATHER_CACHE: dict[tuple[float, float], _CachedForecast] = {}
+def _cache_ttl() -> int:
+    return int(getattr(settings, "CACHE_TTL_SECONDS", CACHE_TTL_SECONDS))
+
+
+def _cell_cache_key(cell: tuple[float, float], forecast_days: int) -> str:
+    return (
+        f"weather:cell:v1:{cell[0]:.{GRID_PRECISION_DECIMALS}f}:"
+        f"{cell[1]:.{GRID_PRECISION_DECIMALS}f}:{forecast_days}"
+    )
 
 
 def clear_weather_cache() -> None:
-    """Clear the in-memory weather grid cache (useful for testing)."""
-    with _CACHE_LOCK:
-        _WEATHER_CACHE.clear()
+    """Clear the Django weather grid cache (useful for testing)."""
+    cache.clear()
 
 
 def round_grid_cell(lat: float, lon: float, decimals: int = GRID_PRECISION_DECIMALS) -> tuple[float, float]:
@@ -93,7 +102,6 @@ def _safe_float(value: Any) -> float:
 def _parse_location_forecast(
     entry: dict[str, Any],
     forecast_days: int,
-    ttl_seconds: int = CACHE_TTL_SECONDS,
 ) -> _CachedForecast:
     hourly = entry.get("hourly")
     if not isinstance(hourly, dict) or not hourly.get("time"):
@@ -110,7 +118,6 @@ def _parse_location_forecast(
     snow = tuple(_safe_float(v) for v in raw_snow)
 
     return _CachedForecast(
-        expires_at=time.monotonic() + ttl_seconds,
         forecast_days=forecast_days,
         times=times,
         wind_speed_10m=wind,
@@ -149,6 +156,10 @@ def _fetch_open_meteo_batch(
         )
         response.raise_for_status()
         payload = response.json()
+    except requests.Timeout as exc:
+        raise WeatherTimeoutError(
+            "Weather forecast service (Open-Meteo) timed out. Please try again."
+        ) from exc
     except (requests.RequestException, ValueError) as exc:
         raise WeatherError(f"Open-Meteo request failed: {exc}") from exc
 
@@ -181,26 +192,23 @@ def _get_forecasts_for_cells(
     timeout: int = DEFAULT_TIMEOUT_SECONDS,
     session: Optional[requests.Session] = None,
 ) -> dict[tuple[float, float], _CachedForecast]:
-    """Deduplicate grid cells, serve cached entries, and batch-fetch cache misses."""
+    """Deduplicate grid cells, serve cached entries from Django LocMemCache, and batch-fetch misses."""
     unique_cells = list(dict.fromkeys(cells))
     if not unique_cells:
         return {}
 
-    now = time.monotonic()
+    key_by_cell = {cell: _cell_cache_key(cell, forecast_days) for cell in unique_cells}
+    cached_map = cache.get_many(list(key_by_cell.values()))
+
     results: dict[tuple[float, float], _CachedForecast] = {}
     missing: list[tuple[float, float]] = []
 
-    with _CACHE_LOCK:
-        for cell in unique_cells:
-            cached = _WEATHER_CACHE.get(cell)
-            if (
-                cached is not None
-                and cached.expires_at > now
-                and cached.forecast_days >= forecast_days
-            ):
-                results[cell] = cached
-            else:
-                missing.append(cell)
+    for cell in unique_cells:
+        cached = cached_map.get(key_by_cell[cell])
+        if cached is not None:
+            results[cell] = cached
+        else:
+            missing.append(cell)
 
     if missing:
         batches = [
@@ -210,7 +218,6 @@ def _get_forecasts_for_cells(
 
         fetched: dict[tuple[float, float], _CachedForecast] = {}
         if len(batches) == 1 or session is not None:
-            # Single batch (or injected test session) runs directly without thread overhead.
             for batch in batches:
                 fetched.update(
                     _fetch_open_meteo_batch(
@@ -235,8 +242,10 @@ def _get_forecasts_for_cells(
                 for future in futures:
                     fetched.update(future.result())
 
-        with _CACHE_LOCK:
-            _WEATHER_CACHE.update(fetched)
+        cache.set_many(
+            {key_by_cell[cell]: forecast for cell, forecast in fetched.items()},
+            timeout=_cache_ttl(),
+        )
         results.update(fetched)
 
     return results

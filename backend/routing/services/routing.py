@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 import math
 from dataclasses import dataclass, field
@@ -11,6 +12,7 @@ from typing import Any, Optional, Sequence
 import polyline as polyline_codec
 import requests
 from django.conf import settings
+from django.core.cache import cache
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +24,8 @@ OSRM_ROUTE_URL_TEMPLATE = (
 METERS_PER_MILE = 1609.344
 EARTH_RADIUS_MILES = 3958.7613
 DEFAULT_TIMEOUT_SECONDS = 15
+DEFAULT_CACHE_TTL_SECONDS = 900
+MAX_SNAP_DISTANCE_MILES = 50.0
 VALID_INTERVAL_MILES = (10, 25, 50)
 DEFAULT_INTERVAL_MILES = 25
 MAX_ALTERNATIVES = 3
@@ -29,6 +33,37 @@ MAX_ALTERNATIVES = 3
 
 class RoutingError(Exception):
     """Raised when route fetching or parsing fails."""
+
+
+class UnreachableRouteError(RoutingError):
+    """Raised when no drivable road route exists between origin and destination."""
+
+
+class RoutingTimeoutError(RoutingError):
+    """Raised when the upstream routing provider times out."""
+
+
+def _cache_ttl() -> int:
+    return int(getattr(settings, "CACHE_TTL_SECONDS", DEFAULT_CACHE_TTL_SECONDS))
+
+
+def clear_route_cache() -> None:
+    """Clear cached routes."""
+    cache.clear()
+
+
+def _build_route_cache_key(
+    origin: tuple[float, float],
+    destination: tuple[float, float],
+    provider_tag: str,
+    max_alternatives: int,
+) -> str:
+    return (
+        f"routes:v1:{provider_tag}:"
+        f"{origin[0]:.4f},{origin[1]:.4f}:"
+        f"{destination[0]:.4f},{destination[1]:.4f}:"
+        f"{max_alternatives}"
+    )
 
 
 @dataclass
@@ -191,8 +226,33 @@ def _fetch_ors_routes(
             headers=headers,
             timeout=timeout,
         )
+        if response.status_code == 404:
+            raise UnreachableRouteError(
+                "No drivable truck route could be found between origin and destination."
+            )
         response.raise_for_status()
         payload = response.json()
+    except UnreachableRouteError:
+        raise
+    except requests.Timeout as exc:
+        raise RoutingTimeoutError(
+            "OpenRouteService timed out while calculating truck routes."
+        ) from exc
+    except requests.HTTPError as exc:
+        err_text = ""
+        try:
+            err_body = exc.response.json() if exc.response is not None else {}
+            err_code = err_body.get("error", {}).get("code") if isinstance(err_body, dict) else None
+            err_text = str(err_body.get("error", {}).get("message", "")) if isinstance(err_body, dict) else ""
+            if err_code in (2009, 2010) or "could not be found" in err_text.lower():
+                raise UnreachableRouteError(
+                    "No drivable truck route could be found between origin and destination."
+                ) from exc
+        except UnreachableRouteError:
+            raise
+        except Exception:
+            pass
+        raise RoutingError(f"OpenRouteService request failed: {exc}") from exc
     except (requests.RequestException, ValueError) as exc:
         raise RoutingError(f"OpenRouteService request failed: {exc}") from exc
 
@@ -287,13 +347,40 @@ def _fetch_osrm_routes(
     http_client = session or requests
     try:
         response = http_client.get(url, params=params, timeout=timeout)
+        if response.status_code == 400:
+            try:
+                err_payload = response.json()
+                if isinstance(err_payload, dict) and err_payload.get("code") in ("NoRoute", "NoSegment"):
+                    raise UnreachableRouteError(
+                        "No drivable road route could be found between origin and destination "
+                        "(locations may be unreachable or separated by water)."
+                    )
+            except UnreachableRouteError:
+                raise
+            except ValueError:
+                pass
         response.raise_for_status()
         payload = response.json()
+    except UnreachableRouteError:
+        raise
+    except requests.Timeout as exc:
+        raise RoutingTimeoutError(
+            "Routing service timed out while calculating route alternatives. Please try again."
+        ) from exc
     except (requests.RequestException, ValueError) as exc:
         raise RoutingError(f"OSRM request failed: {exc}") from exc
 
-    if not isinstance(payload, dict) or payload.get("code") != "Ok":
-        message = payload.get("message", "Unknown OSRM error") if isinstance(payload, dict) else "Invalid payload"
+    if not isinstance(payload, dict):
+        raise RoutingError("OSRM routing error: Invalid payload")
+
+    osrm_code = payload.get("code")
+    if osrm_code in ("NoRoute", "NoSegment"):
+        raise UnreachableRouteError(
+            "No drivable road route could be found between origin and destination "
+            "(locations may be unreachable or separated by water)."
+        )
+    if osrm_code != "Ok":
+        message = payload.get("message", "Unknown OSRM error")
         raise RoutingError(f"OSRM routing error: {message}")
 
     raw_routes = payload.get("routes") or []
@@ -348,6 +435,20 @@ def _fetch_osrm_routes(
 
     if not routes:
         raise RoutingError("OSRM returned no valid routes.")
+
+    # Guard against OSRM snapping transoceanic/isolated coordinates across continents.
+    first_coords = routes[0].geometry["coordinates"]
+    start_snap_miles = haversine_miles(
+        origin_lat, origin_lon, first_coords[0][1], first_coords[0][0]
+    )
+    end_snap_miles = haversine_miles(
+        dest_lat, dest_lon, first_coords[-1][1], first_coords[-1][0]
+    )
+    if start_snap_miles > MAX_SNAP_DISTANCE_MILES or end_snap_miles > MAX_SNAP_DISTANCE_MILES:
+        raise UnreachableRouteError(
+            "No drivable road route could be found between origin and destination "
+            "(locations may be unreachable or separated by water)."
+        )
 
     return _deduplicate_routes(routes, target_count)
 
@@ -547,21 +648,40 @@ def fetch_routes(
         else getattr(settings, "ORS_API_KEY", "")
     ).strip()
 
-    routes: list[RouteAlternative]
-    if api_key:
-        try:
-            routes = _fetch_ors_routes(
-                origin,
-                destination,
-                api_key=api_key,
-                max_alternatives=max_alternatives,
-                timeout=timeout,
-                session=session,
-            )
-        except RoutingError as exc:
-            if not allow_osrm_fallback:
+    provider_tag = "ors" if api_key else "osrm"
+    cache_key = _build_route_cache_key(origin, destination, provider_tag, max_alternatives)
+
+    routes: Optional[list[RouteAlternative]] = None
+    if session is None:
+        cached_routes = cache.get(cache_key)
+        if cached_routes is not None:
+            routes = copy.deepcopy(cached_routes)
+
+    if routes is None:
+        if api_key:
+            try:
+                routes = _fetch_ors_routes(
+                    origin,
+                    destination,
+                    api_key=api_key,
+                    max_alternatives=max_alternatives,
+                    timeout=timeout,
+                    session=session,
+                )
+            except UnreachableRouteError:
                 raise
-            logger.warning("ORS routing failed (%s); falling back to public OSRM.", exc)
+            except RoutingError as exc:
+                if not allow_osrm_fallback:
+                    raise
+                logger.warning("ORS routing failed (%s); falling back to public OSRM.", exc)
+                routes = _fetch_osrm_routes(
+                    origin,
+                    destination,
+                    max_alternatives=max_alternatives,
+                    timeout=timeout,
+                    session=session,
+                )
+        else:
             routes = _fetch_osrm_routes(
                 origin,
                 destination,
@@ -569,14 +689,9 @@ def fetch_routes(
                 timeout=timeout,
                 session=session,
             )
-    else:
-        routes = _fetch_osrm_routes(
-            origin,
-            destination,
-            max_alternatives=max_alternatives,
-            timeout=timeout,
-            session=session,
-        )
+
+        if session is None:
+            cache.set(cache_key, copy.deepcopy(routes), timeout=_cache_ttl())
 
     departure_utc = _ensure_utc(departure_datetime)
     for route in routes:

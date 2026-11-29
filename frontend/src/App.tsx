@@ -9,11 +9,60 @@ import type {
   RouteAnalyzeResponse,
 } from "./types/routing";
 
+export interface DispatchErrorState {
+  title: string;
+  message: string;
+  status?: number;
+}
+
+function formatApiError(err: ApiError): DispatchErrorState {
+  if (err.status === 0) {
+    return {
+      title: "Backend Connection Failed",
+      message: err.message,
+      status: 0,
+    };
+  }
+  if (err.status === 422 || err.errorCode === "unreachable_route") {
+    return {
+      title: "Unreachable Corridor",
+      message: err.message,
+      status: err.status,
+    };
+  }
+  if (err.status === 504 || err.errorCode?.endsWith("_timeout")) {
+    return {
+      title: "Upstream Service Timed Out",
+      message: err.message,
+      status: err.status,
+    };
+  }
+  if (err.status === 502) {
+    return {
+      title: "Upstream Service Unavailable",
+      message: err.message,
+      status: err.status,
+    };
+  }
+  if (err.errorCode === "address_not_found") {
+    return {
+      title: "Location Not Found",
+      message: err.message,
+      status: err.status,
+    };
+  }
+  return {
+    title: "Invalid Request Parameters",
+    message: err.message,
+    status: err.status,
+  };
+}
+
 export default function App() {
   const [analysis, setAnalysis] = useState<RouteAnalyzeResponse | null>(null);
   const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<DispatchErrorState | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
 
   async function handleAnalyze(payload: RouteAnalyzeRequest) {
@@ -37,9 +86,12 @@ export default function App() {
         return;
       }
       if (err instanceof ApiError) {
-        setError(err.message);
+        setError(formatApiError(err));
       } else {
-        setError("An unexpected error occurred while analyzing routes.");
+        setError({
+          title: "Unexpected Error",
+          message: "An unexpected error occurred while analyzing routes.",
+        });
       }
     } finally {
       if (abortControllerRef.current === controller) {

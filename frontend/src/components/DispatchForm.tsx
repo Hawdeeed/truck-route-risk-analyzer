@@ -9,6 +9,7 @@ import {
   Scale,
   SlidersHorizontal,
 } from "lucide-react";
+import type { DispatchErrorState } from "../App";
 import type {
   RouteAnalyzeRequest,
   SamplingIntervalMiles,
@@ -17,7 +18,7 @@ import type {
 interface DispatchFormProps {
   onSubmit: (payload: RouteAnalyzeRequest) => Promise<void>;
   isLoading: boolean;
-  error: string | null;
+  error: DispatchErrorState | null;
 }
 
 interface CorridorPreset {
@@ -111,7 +112,9 @@ export default function DispatchForm({
     setLocalError(null);
   }
 
-  const displayError = localError || error;
+  const displayError: DispatchErrorState | null = localError
+    ? { title: "Validation Error", message: localError }
+    : error;
 
   return (
     <section className="rounded-xl border border-slate-800 bg-slate-950/80 p-4 shadow-lg">
@@ -311,10 +314,24 @@ export default function DispatchForm({
         {displayError && (
           <div
             role="alert"
-            className="flex items-start gap-2 rounded-lg border border-red-500/40 bg-red-950/60 px-3 py-2.5 text-xs text-red-200"
+            className="flex items-start gap-2.5 rounded-lg border border-red-500/45 bg-red-950/65 px-3 py-2.5 text-xs text-red-100"
           >
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
-            <span className="leading-relaxed">{displayError}</span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="font-semibold text-red-200">
+                  {displayError.title}
+                </span>
+                {displayError.status ? (
+                  <span className="rounded bg-red-900/80 px-1.5 py-0.5 font-mono text-[10px] text-red-200">
+                    HTTP {displayError.status}
+                  </span>
+                ) : null}
+              </div>
+              <p className="mt-0.5 leading-relaxed text-red-200/90">
+                {displayError.message}
+              </p>
+            </div>
           </div>
         )}
 

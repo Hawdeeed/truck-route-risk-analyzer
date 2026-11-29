@@ -4,6 +4,7 @@ django-cors-headers>=4.4
 requests>=2.32
 python-dotenv>=1.0
 polyline>=2.0
+gunicorn>=23.0
+whitenoise>=6.8
 pytest>=8.0
 pytest-django>=4.9
-
