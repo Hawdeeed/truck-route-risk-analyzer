@@ -20,7 +20,9 @@ from .services.routing import (
 )
 from .services.weather import (
     WeatherError,
+    WeatherRateLimitError,
     WeatherTimeoutError,
+    compute_routes_bounding_box,
     fetch_corridor_weather_heatmap,
     fetch_weather_for_routes,
 )
@@ -104,9 +106,11 @@ def analyze_routes(request):
 
     try:
         weather_by_route = fetch_weather_for_routes(routes)
-        corridor_heatmap = fetch_corridor_weather_heatmap(
-            routes,
-            departure_datetime=departure_dt,
+    except WeatherRateLimitError as exc:
+        return _error_response(
+            "weather_rate_limited",
+            str(exc),
+            status.HTTP_429_TOO_MANY_REQUESTS,
         )
     except WeatherTimeoutError as exc:
         return _error_response(
@@ -120,6 +124,19 @@ def analyze_routes(request):
             str(exc),
             status.HTTP_502_BAD_GATEWAY,
         )
+
+    try:
+        corridor_heatmap = fetch_corridor_weather_heatmap(
+            routes,
+            departure_datetime=departure_dt,
+        )
+    except WeatherError:
+        # Degrade gracefully if heatmap grid hits rate limits after route weather succeeded
+        corridor_heatmap = {
+            "bbox": compute_routes_bounding_box(routes),
+            "hours": [],
+            "grid_points": [],
+        }
 
     analysis = analyze_and_rank_routes(
         routes,
