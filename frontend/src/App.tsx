@@ -19,49 +19,45 @@ export interface FocusedCheckpointTarget {
 export interface DispatchErrorState {
   title: string;
   message: string;
-  status?: number;
 }
 
 function formatApiError(err: ApiError): DispatchErrorState {
   if (err.status === 0) {
     return {
-      title: "Backend Connection Failed",
-      message: err.message,
-      status: 0,
+      title: "Unable to Reach Server",
+      message:
+        "Could not connect to the routing service. Please check your connection and try again.",
     };
   }
   if (err.status === 422 || err.errorCode === "unreachable_route") {
     return {
-      title: "Unreachable Corridor",
+      title: "No Drivable Route Available",
       message: err.message,
-      status: err.status,
     };
   }
   if (err.status === 504 || err.errorCode?.endsWith("_timeout")) {
     return {
-      title: "Upstream Service Timed Out",
-      message: err.message,
-      status: err.status,
+      title: "Request Timed Out",
+      message:
+        "The routing or weather service took too long to respond. Please try again in a few seconds.",
     };
   }
   if (err.status === 502) {
     return {
-      title: "Upstream Service Unavailable",
-      message: err.message,
-      status: err.status,
+      title: "Service Temporarily Unavailable",
+      message:
+        "Live routing or weather data could not be loaded right now. Please try again shortly.",
     };
   }
   if (err.errorCode === "address_not_found") {
     return {
-      title: "Location Not Found",
-      message: err.message,
-      status: err.status,
+      title: "Location Not Recognized",
+      message: `${err.message} Check the spelling or select a city from the dropdown.`,
     };
   }
   return {
-    title: "Invalid Request Parameters",
+    title: "Check Your Route Inputs",
     message: err.message,
-    status: err.status,
   };
 }
 
