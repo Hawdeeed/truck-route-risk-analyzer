@@ -19,6 +19,7 @@ interface RouteCardProps {
   isSelected: boolean;
   recommendationReason?: string;
   onSelect: (routeId: string) => void;
+  onFocusCheckpoint?: (routeId: string, checkpoint: AnalyzedCheckpoint) => void;
 }
 
 interface RiskTierBarItem {
@@ -95,6 +96,7 @@ interface PeakHazardInfo {
   label: string;
   className: string;
   iconClassName: string;
+  checkpoint: AnalyzedCheckpoint;
 }
 
 const PEAK_PILL_STYLES: Record<
@@ -169,6 +171,7 @@ function getPeakHazardInfo(
     label: `Peak hazard: ${hazardMetric} at Mile ${mileStr}${suffix}`,
     className: style.className,
     iconClassName: style.iconClassName,
+    checkpoint: worst,
   };
 }
 
@@ -178,6 +181,7 @@ export default function RouteCard({
   isSelected,
   recommendationReason,
   onSelect,
+  onFocusCheckpoint,
 }: RouteCardProps) {
   const { risk_summary } = route;
   const totalTierMiles =
@@ -288,15 +292,34 @@ export default function RouteCard({
         </div>
       )}
 
-      {/* Peak Hazard Pill (shown for Moderate+ routes) */}
+      {/* Peak Hazard Pill (shown for Moderate+ routes; click flies map to checkpoint) */}
       {peakHazard && (
         <div
-          className={`mt-2 flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium ${peakHazard.className}`}
+          role="button"
+          tabIndex={0}
+          title="Click to inspect this hazard on the map"
+          onClick={(e) => {
+            e.stopPropagation();
+            onFocusCheckpoint?.(route.route_id, peakHazard.checkpoint);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              e.stopPropagation();
+              onFocusCheckpoint?.(route.route_id, peakHazard.checkpoint);
+            }
+          }}
+          className={`mt-2 flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition hover:brightness-115 ${peakHazard.className}`}
         >
-          <AlertTriangle
-            className={`h-3.5 w-3.5 shrink-0 ${peakHazard.iconClassName}`}
-          />
-          <span className="truncate">{peakHazard.label}</span>
+          <span className="flex min-w-0 items-center gap-1.5">
+            <AlertTriangle
+              className={`h-3.5 w-3.5 shrink-0 ${peakHazard.iconClassName}`}
+            />
+            <span className="truncate">{peakHazard.label}</span>
+          </span>
+          <span className="shrink-0 font-mono text-[10px] opacity-80">
+            Inspect →
+          </span>
         </div>
       )}
 

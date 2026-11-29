@@ -1,5 +1,9 @@
-import { AlertTriangle, CloudLightning, Compass } from "lucide-react";
-import type { RouteAnalyzeResponse } from "../types/routing";
+import { useEffect, useState } from "react";
+import { AlertTriangle, CloudLightning, Compass, Server } from "lucide-react";
+import type {
+  AnalyzedCheckpoint,
+  RouteAnalyzeResponse,
+} from "../types/routing";
 import RouteCard from "./RouteCard";
 
 interface RouteCardListProps {
@@ -7,6 +11,7 @@ interface RouteCardListProps {
   selectedRouteId: string | null;
   isLoading: boolean;
   onSelectRoute: (routeId: string) => void;
+  onFocusCheckpoint: (routeId: string, checkpoint: AnalyzedCheckpoint) => void;
 }
 
 export default function RouteCardList({
@@ -14,7 +19,23 @@ export default function RouteCardList({
   selectedRouteId,
   isLoading,
   onSelectRoute,
+  onFocusCheckpoint,
 }: RouteCardListProps) {
+  const [showColdStartHint, setShowColdStartHint] = useState(false);
+
+  useEffect(() => {
+    if (!isLoading) {
+      setShowColdStartHint(false);
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      setShowColdStartHint(true);
+    }, 5000);
+
+    return () => window.clearTimeout(timer);
+  }, [isLoading]);
+
   const routeCount = analysis?.routes.length ?? 0;
 
   return (
@@ -27,12 +48,14 @@ export default function RouteCardList({
           </h2>
         </div>
         <span className="font-mono text-[11px] text-slate-500">
-          {analysis ? `${routeCount} route${routeCount === 1 ? "" : "s"}` : "Up to 3 routes"}
+          {analysis
+            ? `${routeCount} route${routeCount === 1 ? "" : "s"}`
+            : "Up to 3 routes"}
         </span>
       </div>
 
       {/* Prominent Red Alert Banner if all routes fail viability */}
-      {analysis?.critical_warning && (
+      {!isLoading && analysis?.critical_warning && (
         <div
           role="alert"
           className="mb-3 flex items-start gap-2.5 rounded-xl border border-red-500/60 bg-red-950/80 p-3 text-xs text-red-100 shadow-md shadow-red-950/50"
@@ -49,9 +72,28 @@ export default function RouteCardList({
         </div>
       )}
 
+      {/* Render Free-Tier Cold-Start Reassurance Banner (shown after 5s of loading) */}
+      {isLoading && showColdStartHint && (
+        <div
+          role="status"
+          className="mb-3 flex items-start gap-2 rounded-xl border border-sky-500/35 bg-sky-950/40 px-3 py-2.5 text-[11px] text-sky-200"
+        >
+          <Server className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-pulse text-sky-400" />
+          <p className="leading-relaxed">
+            Waking up cloud backend server — the first request after 15 mins of
+            inactivity can take ~30 seconds. Subsequent requests are cached and
+            instant.
+          </p>
+        </div>
+      )}
+
       {/* Animated Loading Skeletons for 3 Route Comparison Cards */}
       {isLoading && (
-        <div className="space-y-3" aria-busy="true" aria-label="Loading route analysis">
+        <div
+          className="space-y-3"
+          aria-busy="true"
+          aria-label="Loading route analysis"
+        >
           {[1, 2, 3].map((item) => (
             <div
               key={item}
@@ -123,6 +165,7 @@ export default function RouteCardList({
                   isRecommended ? analysis.recommendation_reason : undefined
                 }
                 onSelect={onSelectRoute}
+                onFocusCheckpoint={onFocusCheckpoint}
               />
             );
           })}
@@ -131,4 +174,3 @@ export default function RouteCardList({
     </section>
   );
 }
-

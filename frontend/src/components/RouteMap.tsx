@@ -5,6 +5,7 @@ import maplibregl, {
   type StyleSpecification,
 } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
+import type { FocusedCheckpointTarget } from "../App";
 import type {
   AnalyzedCheckpoint,
   AnalyzedRoute,
@@ -18,6 +19,7 @@ import MapLegend from "./MapLegend";
 interface RouteMapProps {
   analysis: RouteAnalyzeResponse | null;
   selectedRouteId: string | null;
+  focusedCheckpoint?: FocusedCheckpointTarget | null;
   onSelectRoute: (routeId: string) => void;
 }
 
@@ -422,15 +424,115 @@ function createPinElement(
   return wrapper;
 }
 
+function createTruckMarkerElement(): HTMLDivElement {
+  const outer = document.createElement("div");
+  outer.style.pointerEvents = "auto";
+  outer.style.zIndex = "30";
+
+  const pill = document.createElement("div");
+  pill.style.width = "32px";
+  pill.style.height = "32px";
+  pill.style.borderRadius = "9999px";
+  pill.style.background = "#0ea5e9";
+  pill.style.border = "2.5px solid #f8fafc";
+  pill.style.boxShadow =
+    "0 0 0 5px rgba(14,165,233,0.28), 0 8px 20px rgba(2,6,23,0.85)";
+  pill.style.display = "flex";
+  pill.style.alignItems = "center";
+  pill.style.justifyContent = "center";
+  pill.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#020617" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/></svg>`;
+
+  outer.appendChild(pill);
+  return outer;
+}
+
+function interpolateTruckPosition(
+  route: AnalyzedRoute,
+  targetIso: string | undefined,
+): { lngLat: [number, number]; mile: number; status: string } | null {
+  const checkpoints = route.checkpoints;
+  if (!checkpoints.length || !targetIso) return null;
+
+  const targetMs = Date.parse(targetIso);
+  if (Number.isNaN(targetMs)) return null;
+
+  const firstCp = checkpoints[0];
+  const lastCp = checkpoints[checkpoints.length - 1];
+  const startMs = Date.parse(firstCp.eta);
+  const endMs = Date.parse(lastCp.eta);
+
+  if (targetMs <= startMs) {
+    return {
+      lngLat: [firstCp.lon, firstCp.lat],
+      mile: 0,
+      status: "Departure",
+    };
+  }
+  if (targetMs >= endMs) {
+    return {
+      lngLat: [lastCp.lon, lastCp.lat],
+      mile: lastCp.cumulative_distance_miles,
+      status: "Arrived",
+    };
+  }
+
+  // Locate bracketing checkpoints and interpolate along the route's polyline
+  let segIdx = 0;
+  for (let i = 0; i < checkpoints.length - 1; i++) {
+    const aMs = Date.parse(checkpoints[i].eta);
+    const bMs = Date.parse(checkpoints[i + 1].eta);
+    if (targetMs >= aMs && targetMs <= bMs) {
+      segIdx = i;
+      break;
+    }
+  }
+
+  const cpA = checkpoints[segIdx];
+  const cpB = checkpoints[segIdx + 1];
+  const aMs = Date.parse(cpA.eta);
+  const bMs = Date.parse(cpB.eta);
+  const frac = Math.min(1, Math.max(0, (targetMs - aMs) / Math.max(1, bMs - aMs)));
+  const mile =
+    cpA.cumulative_distance_miles +
+    frac * (cpB.cumulative_distance_miles - cpA.cumulative_distance_miles);
+
+  // Snap smoothly to the route's actual highway polyline
+  const coords = route.geometry.coordinates;
+  if (coords.length >= 2 && route.total_distance_miles > 0) {
+    const overallFrac = Math.min(
+      1,
+      Math.max(0, mile / route.total_distance_miles),
+    );
+    const exactIdx = overallFrac * (coords.length - 1);
+    const low = Math.floor(exactIdx);
+    const high = Math.min(coords.length - 1, low + 1);
+    const localFrac = exactIdx - low;
+    const lon = coords[low][0] + localFrac * (coords[high][0] - coords[low][0]);
+    const lat = coords[low][1] + localFrac * (coords[high][1] - coords[low][1]);
+    return { lngLat: [lon, lat], mile, status: "En Route" };
+  }
+
+  return {
+    lngLat: [
+      cpA.lon + frac * (cpB.lon - cpA.lon),
+      cpA.lat + frac * (cpB.lat - cpA.lat),
+    ],
+    mile,
+    status: "En Route",
+  };
+}
+
 export default function RouteMap({
   analysis,
   selectedRouteId,
+  focusedCheckpoint,
   onSelectRoute,
 }: RouteMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const isMapLoadedRef = useRef(false);
   const markersRef = useRef<maplibregl.Marker[]>([]);
+  const truckMarkerRef = useRef<maplibregl.Marker | null>(null);
   const hoverPopupRef = useRef<maplibregl.Popup | null>(null);
   const pinnedPopupRef = useRef<maplibregl.Popup | null>(null);
   const lastFittedAnalysisRef = useRef<RouteAnalyzeResponse | null>(null);
@@ -725,6 +827,8 @@ export default function RouteMap({
     return () => {
       markersRef.current.forEach((m) => m.remove());
       markersRef.current = [];
+      truckMarkerRef.current?.remove();
+      truckMarkerRef.current = null;
       hoverPopup.remove();
       pinnedPopup.remove();
       map.remove();
@@ -840,6 +944,83 @@ export default function RouteMap({
       map.once("load", applyHeatmapToMap);
     }
   }, [analysis, hasHeatmapData, hourIndex, heatmapMetric, heatmapVisible]);
+
+  // Sync live truck position marker along the active route with the 0-48h scrubber.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    const activeRoute =
+      analysis?.routes.find((r) => r.route_id === selectedRouteId) ??
+      analysis?.routes[0] ??
+      null;
+
+    if (!analysis || !activeRoute || !hasHeatmapData) {
+      truckMarkerRef.current?.remove();
+      truckMarkerRef.current = null;
+      return;
+    }
+
+    const currentIso =
+      heatmapHours[Math.min(hourIndex, heatmapHours.length - 1)];
+    const pos = interpolateTruckPosition(activeRoute, currentIso);
+    if (!pos) {
+      truckMarkerRef.current?.remove();
+      truckMarkerRef.current = null;
+      return;
+    }
+
+    if (!truckMarkerRef.current) {
+      truckMarkerRef.current = new maplibregl.Marker({
+        element: createTruckMarkerElement(),
+        anchor: "center",
+      })
+        .setLngLat(pos.lngLat)
+        .addTo(map);
+    } else {
+      truckMarkerRef.current.setLngLat(pos.lngLat);
+    }
+
+    truckMarkerRef.current.getElement().title = `Truck (${pos.status}) · +${hourIndex}h · Mile ${pos.mile.toFixed(1)}`;
+  }, [analysis, selectedRouteId, hasHeatmapData, heatmapHours, hourIndex]);
+
+  // Fly to focused peak hazard checkpoint and open its details popover.
+  useEffect(() => {
+    const map = mapRef.current;
+    const pinnedPopup = pinnedPopupRef.current;
+    if (!map || !pinnedPopup || !focusedCheckpoint) return;
+
+    const cp = focusedCheckpoint.checkpoint;
+    const lowerReason = cp.reason.toLowerCase();
+    const hasLoadOverride =
+      lowerReason.includes("escalated") || lowerReason.includes("lbs");
+
+    const openFocused = () => {
+      hoverPopupRef.current?.remove();
+      map.flyTo({
+        center: [cp.lon, cp.lat],
+        zoom: Math.max(map.getZoom(), 8.5),
+        duration: 700,
+      });
+      const html = buildCheckpointPopupHtml({
+        cumulative_distance_miles: cp.cumulative_distance_miles,
+        eta: cp.eta,
+        wind_speed_10m: cp.weather.wind_speed_10m,
+        rain: cp.weather.rain,
+        snowfall: cp.weather.snowfall,
+        risk_level: cp.risk_level,
+        reason: cp.reason,
+        has_load_override: hasLoadOverride,
+      });
+      pinnedPopup.setLngLat([cp.lon, cp.lat]).setHTML(html).addTo(map);
+    };
+
+    if (isMapLoadedRef.current) {
+      openFocused();
+    } else {
+      map.once("load", openFocused);
+    }
+  }, [focusedCheckpoint]);
 
   return (
     <div className="relative h-full w-full">
