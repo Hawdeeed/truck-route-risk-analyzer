@@ -1,5 +1,7 @@
 # RouteGuard Dispatch — Weather-Aware Truck Route Risk Analyzer
 
+[![CI](https://github.com/Hawdeeed/truck-route-risk-analyzer/actions/workflows/ci.yml/badge.svg)](https://github.com/Hawdeeed/truck-route-risk-analyzer/actions/workflows/ci.yml)
+
 A full-stack logistics dispatch application that evaluates up to **3 alternative highway routes** between an origin and destination against **ETA-matched hourly weather forecasts** (`wind_speed_10m`, `rain`, `snowfall`) and **truck load-weight safety overrides**, recommending the safest viable corridor and visualizing a **0–48 hour corridor weather heatmap** on an interactive WebGL map.
 
 ---
