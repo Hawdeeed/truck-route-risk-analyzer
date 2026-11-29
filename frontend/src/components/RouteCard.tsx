@@ -1,12 +1,17 @@
 import {
   AlertOctagon,
+  AlertTriangle,
   Award,
   CheckCircle2,
   Clock,
   Flag,
   Route as RouteIcon,
 } from "lucide-react";
-import type { AnalyzedRoute } from "../types/routing";
+import type {
+  AnalyzedCheckpoint,
+  AnalyzedRoute,
+  RiskLevel,
+} from "../types/routing";
 
 interface RouteCardProps {
   route: AnalyzedRoute;
@@ -86,6 +91,87 @@ function formatRouteTitle(routeId: string): string {
   return routeId;
 }
 
+interface PeakHazardInfo {
+  label: string;
+  className: string;
+  iconClassName: string;
+}
+
+const PEAK_PILL_STYLES: Record<
+  Exclude<RiskLevel, "Low">,
+  { className: string; iconClassName: string }
+> = {
+  Moderate: {
+    className: "border-amber-500/35 bg-amber-950/35 text-amber-200",
+    iconClassName: "text-amber-400",
+  },
+  High: {
+    className: "border-orange-500/40 bg-orange-950/40 text-orange-200",
+    iconClassName: "text-orange-400",
+  },
+  Severe: {
+    className: "border-red-500/45 bg-red-950/45 text-red-200",
+    iconClassName: "text-red-400",
+  },
+  "No Travel": {
+    className: "border-rose-700/70 bg-rose-950/75 text-rose-100",
+    iconClassName: "text-rose-400",
+  },
+};
+
+function getPeakHazardInfo(
+  checkpoints: AnalyzedCheckpoint[],
+): PeakHazardInfo | null {
+  let worst: AnalyzedCheckpoint | null = null;
+
+  for (const cp of checkpoints) {
+    if (cp.risk_score < 2) continue;
+    if (!worst || cp.risk_score > worst.risk_score) {
+      worst = cp;
+    } else if (cp.risk_score === worst.risk_score) {
+      const cpSeverityVal = Math.max(
+        cp.weather.wind_speed_10m / 60,
+        cp.weather.rain,
+        cp.weather.snowfall / 3,
+      );
+      const worstSeverityVal = Math.max(
+        worst.weather.wind_speed_10m / 60,
+        worst.weather.rain,
+        worst.weather.snowfall / 3,
+      );
+      if (cpSeverityVal > worstSeverityVal) {
+        worst = cp;
+      }
+    }
+  }
+
+  if (!worst || worst.risk_level === "Low") return null;
+
+  let hazardMetric: string;
+  if (worst.primary_factor === "wind") {
+    hazardMetric = `${Math.round(worst.weather.wind_speed_10m)} mph wind`;
+  } else if (worst.primary_factor === "rain") {
+    hazardMetric = `${worst.weather.rain.toFixed(2)} in/hr rain`;
+  } else if (worst.primary_factor === "snow") {
+    hazardMetric = `${worst.weather.snowfall.toFixed(2)} in/hr snow`;
+  } else {
+    hazardMetric = `${worst.risk_level} weather`;
+  }
+
+  const mileStr = Math.round(worst.cumulative_distance_miles);
+  const lowerReason = worst.reason.toLowerCase();
+  const isLoadOverride =
+    lowerReason.includes("escalated") || lowerReason.includes("lbs");
+  const suffix = isLoadOverride ? " (Load override)" : "";
+
+  const style = PEAK_PILL_STYLES[worst.risk_level];
+  return {
+    label: `Peak hazard: ${hazardMetric} at Mile ${mileStr}${suffix}`,
+    className: style.className,
+    iconClassName: style.iconClassName,
+  };
+}
+
 export default function RouteCard({
   route,
   isRecommended,
@@ -143,6 +229,7 @@ export default function RouteCard({
     risk_summary.average_risk_score,
     route.is_viable,
   );
+  const peakHazard = getPeakHazardInfo(route.checkpoints);
 
   return (
     <button
@@ -198,6 +285,18 @@ export default function RouteCard({
         <div className="mt-2.5 flex items-start gap-2 rounded-lg border border-emerald-500/25 bg-emerald-950/35 px-2.5 py-2 text-[11px] leading-relaxed text-emerald-200">
           <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
           <span>{recommendationReason}</span>
+        </div>
+      )}
+
+      {/* Peak Hazard Pill (shown for Moderate+ routes) */}
+      {peakHazard && (
+        <div
+          className={`mt-2 flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium ${peakHazard.className}`}
+        >
+          <AlertTriangle
+            className={`h-3.5 w-3.5 shrink-0 ${peakHazard.iconClassName}`}
+          />
+          <span className="truncate">{peakHazard.label}</span>
         </div>
       )}
 
