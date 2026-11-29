@@ -1,14 +1,5 @@
 import { useState, type FormEvent } from "react";
-import {
-  AlertCircle,
-  CalendarClock,
-  Loader2,
-  MapPin,
-  Navigation,
-  Route,
-  Scale,
-  SlidersHorizontal,
-} from "lucide-react";
+import { AlertCircle, Loader2, Route } from "lucide-react";
 import type { DispatchErrorState } from "../App";
 import type {
   RouteAnalyzeRequest,
@@ -29,26 +20,26 @@ interface CorridorPreset {
 
 const CORRIDOR_PRESETS: CorridorPreset[] = [
   {
-    label: "Chicago, IL → St. Louis, MO",
+    label: "Chicago → St. Louis",
     origin: "Chicago, IL",
     destination: "St. Louis, MO",
   },
   {
-    label: "Denver, CO → Cheyenne, WY",
+    label: "Denver → Cheyenne",
     origin: "Denver, CO",
     destination: "Cheyenne, WY",
   },
   {
-    label: "Chicago, IL → Minneapolis, MN",
+    label: "Chicago → Minneapolis",
     origin: "Chicago, IL",
     destination: "Minneapolis, MN",
   },
 ];
 
 const LOAD_PRESETS = [
-  { label: "Empty", detail: "15,000 lbs", value: 15000 },
-  { label: "Mid", detail: "35,000 lbs", value: 35000 },
-  { label: "Heavy", detail: "44,000 lbs", value: 44000 },
+  { label: "Empty", detail: "15,000 lb", value: 15000 },
+  { label: "Mid", detail: "35,000 lb", value: 35000 },
+  { label: "Heavy", detail: "44,000 lb", value: 44000 },
 ] as const;
 
 const INTERVAL_OPTIONS: SamplingIntervalMiles[] = [10, 25, 50];
@@ -117,28 +108,24 @@ export default function DispatchForm({
     : error;
 
   return (
-    <section className="rounded-xl border border-slate-800 bg-slate-950/80 p-4 shadow-lg">
-      <div className="mb-3.5 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <SlidersHorizontal className="h-4 w-4 text-sky-400" />
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-200">
-            Dispatch Parameters
+    <form onSubmit={handleSubmit} noValidate className="bg-[#111114]">
+      {/* Zone 1: Corridor */}
+      <div className="border-b border-[#1E1E22] p-4">
+        <div className="mb-3 flex items-baseline justify-between">
+          <h2 className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#71717A]">
+            Corridor
           </h2>
+          <span className="font-mono text-[10px] text-[#71717A]">
+            ORIGIN / DEST
+          </span>
         </div>
-        <span className="font-mono text-[11px] text-slate-500">
-          {intervalMiles} mi grid
-        </span>
-      </div>
 
-      <form onSubmit={handleSubmit} noValidate className="space-y-3.5">
-        {/* Origin & Destination */}
         <div className="space-y-2.5">
           <div>
             <label
               htmlFor="origin-input"
-              className="mb-1 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-slate-400"
+              className="mb-1 block text-[11px] font-medium text-[#A1A1AA]"
             >
-              <MapPin className="h-3.5 w-3.5 text-emerald-400" />
               Origin
             </label>
             <input
@@ -146,18 +133,17 @@ export default function DispatchForm({
               type="text"
               value={origin}
               onChange={(e) => setOrigin(e.target.value)}
-              placeholder="e.g., Chicago, IL"
+              placeholder="City, State"
               disabled={isLoading}
-              className="w-full rounded-lg border border-slate-700/80 bg-slate-900 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 transition focus:border-sky-500 focus:ring-2 focus:ring-sky-500/25 focus:outline-none disabled:opacity-60"
+              className="w-full rounded-md border border-[#27272A] bg-[#18181B] px-2.5 py-1.5 text-sm text-[#FAFAFA] placeholder-[#52525B] transition-colors hover:border-[#3F3F46] focus:border-[#52525B] focus:outline-none disabled:opacity-60"
             />
           </div>
 
           <div>
             <label
               htmlFor="destination-input"
-              className="mb-1 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-slate-400"
+              className="mb-1 block text-[11px] font-medium text-[#A1A1AA]"
             >
-              <Navigation className="h-3.5 w-3.5 text-sky-400" />
               Destination
             </label>
             <input
@@ -165,186 +151,187 @@ export default function DispatchForm({
               type="text"
               value={destination}
               onChange={(e) => setDestination(e.target.value)}
-              placeholder="e.g., St. Louis, MO"
+              placeholder="City, State"
               disabled={isLoading}
-              className="w-full rounded-lg border border-slate-700/80 bg-slate-900 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 transition focus:border-sky-500 focus:ring-2 focus:ring-sky-500/25 focus:outline-none disabled:opacity-60"
+              className="w-full rounded-md border border-[#27272A] bg-[#18181B] px-2.5 py-1.5 text-sm text-[#FAFAFA] placeholder-[#52525B] transition-colors hover:border-[#3F3F46] focus:border-[#52525B] focus:outline-none disabled:opacity-60"
             />
           </div>
 
-          {/* 3 One-Click Preset Corridors */}
-          <div className="pt-0.5">
-            <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-              Quick Test Corridors
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {CORRIDOR_PRESETS.map((preset) => {
-                const isActive =
-                  origin.trim().toLowerCase() === preset.origin.toLowerCase() &&
-                  destination.trim().toLowerCase() ===
-                    preset.destination.toLowerCase();
+          {/* Compact Preset Corridor Chips */}
+          <div className="flex flex-wrap gap-1.5 pt-0.5">
+            {CORRIDOR_PRESETS.map((preset) => {
+              const isActive =
+                origin.trim().toLowerCase() === preset.origin.toLowerCase() &&
+                destination.trim().toLowerCase() ===
+                  preset.destination.toLowerCase();
+              return (
+                <button
+                  key={preset.label}
+                  type="button"
+                  disabled={isLoading}
+                  onClick={() => applyCorridorPreset(preset)}
+                  className={`cursor-pointer rounded border px-2 py-1 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                    isActive
+                      ? "border-[#3F3F46] bg-[#27272A] text-[#FAFAFA]"
+                      : "border-[#27272A] bg-[#18181B] text-[#A1A1AA] hover:border-[#3F3F46] hover:text-[#FAFAFA]"
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* Zone 2: Schedule & Payload */}
+      <div className="border-b border-[#1E1E22] p-4">
+        <div className="mb-3 flex items-baseline justify-between">
+          <h2 className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#71717A]">
+            Schedule &amp; Payload
+          </h2>
+          <span className="font-mono text-[11px] tabular-nums text-[#71717A]">
+            {intervalMiles} mi grid
+          </span>
+        </div>
+
+        <div className="space-y-3">
+          {/* Departure Date & Time */}
+          <div>
+            <label
+              htmlFor="departure-input"
+              className="mb-1 flex items-baseline justify-between text-[11px] font-medium text-[#A1A1AA]"
+            >
+              <span>Departure (Local)</span>
+              <span className="font-mono text-[10px] text-[#71717A]">UTC ISO</span>
+            </label>
+            <input
+              id="departure-input"
+              type="datetime-local"
+              value={departureLocal}
+              onChange={(e) => setDepartureLocal(e.target.value)}
+              disabled={isLoading}
+              className="w-full rounded-md border border-[#27272A] bg-[#18181B] px-2.5 py-1.5 font-mono text-xs tabular-nums text-[#FAFAFA] transition-colors [color-scheme:dark] hover:border-[#3F3F46] focus:border-[#52525B] focus:outline-none disabled:opacity-60"
+            />
+          </div>
+
+          {/* Load Weight + Presets */}
+          <div>
+            <label
+              htmlFor="load-weight-input"
+              className="mb-1 flex items-baseline justify-between text-[11px] font-medium text-[#A1A1AA]"
+            >
+              <span>Load Weight (lbs)</span>
+              {numericWeight > 40000 ? (
+                <span className="font-mono text-[10px] text-[#F59E0B]">
+                  &gt;40k wind rule active
+                </span>
+              ) : numericWeight > 30000 ? (
+                <span className="font-mono text-[10px] text-[#F59E0B]">
+                  &gt;30k wind rule active
+                </span>
+              ) : null}
+            </label>
+            <input
+              id="load-weight-input"
+              type="number"
+              min={1}
+              step={1}
+              value={loadWeight}
+              onChange={(e) => setLoadWeight(e.target.value)}
+              placeholder="35000"
+              disabled={isLoading}
+              className="w-full rounded-md border border-[#27272A] bg-[#18181B] px-2.5 py-1.5 font-mono text-sm tabular-nums text-[#FAFAFA] placeholder-[#52525B] transition-colors hover:border-[#3F3F46] focus:border-[#52525B] focus:outline-none disabled:opacity-60"
+            />
+            <div className="mt-1.5 grid grid-cols-3 gap-1.5">
+              {LOAD_PRESETS.map((preset) => {
+                const isSelected = numericWeight === preset.value;
                 return (
                   <button
                     key={preset.label}
                     type="button"
                     disabled={isLoading}
-                    onClick={() => applyCorridorPreset(preset)}
-                    className={`cursor-pointer rounded-md border px-2 py-1 text-[11px] font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${
-                      isActive
-                        ? "border-sky-500/60 bg-sky-500/15 text-sky-300"
-                        : "border-slate-800 bg-slate-900/90 text-slate-400 hover:border-slate-700 hover:text-slate-200"
+                    onClick={() => setLoadWeight(String(preset.value))}
+                    className={`cursor-pointer rounded border px-2 py-1 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                      isSelected
+                        ? "border-[#3F3F46] bg-[#27272A] text-[#FAFAFA]"
+                        : "border-[#27272A] bg-[#18181B] text-[#A1A1AA] hover:border-[#3F3F46] hover:text-[#FAFAFA]"
                     }`}
                   >
-                    {preset.label}
+                    <div className="text-[11px] font-medium">{preset.label}</div>
+                    <div className="font-mono text-[10px] tabular-nums text-[#71717A]">
+                      {preset.detail}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Checkpoint Interval Segmented Control */}
+          <div>
+            <span className="mb-1 block text-[11px] font-medium text-[#A1A1AA]">
+              Checkpoint Interval
+            </span>
+            <div className="grid grid-cols-3 gap-1 rounded-md border border-[#27272A] bg-[#18181B] p-0.5">
+              {INTERVAL_OPTIONS.map((interval) => {
+                const isActive = intervalMiles === interval;
+                return (
+                  <button
+                    key={interval}
+                    type="button"
+                    disabled={isLoading}
+                    onClick={() => setIntervalMiles(interval)}
+                    className={`cursor-pointer rounded border py-1 font-mono text-xs font-medium tabular-nums transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                      isActive
+                        ? "border-[#3F3F46] bg-[#27272A] text-[#FAFAFA]"
+                        : "border-transparent bg-transparent text-[#71717A] hover:text-[#FAFAFA]"
+                    }`}
+                  >
+                    {interval} mi
                   </button>
                 );
               })}
             </div>
           </div>
         </div>
+      </div>
 
-        {/* Departure Date & Time */}
-        <div>
-          <label
-            htmlFor="departure-input"
-            className="mb-1 flex items-center justify-between text-[11px] font-medium uppercase tracking-wide text-slate-400"
-          >
-            <span className="flex items-center gap-1.5">
-              <CalendarClock className="h-3.5 w-3.5 text-amber-400" />
-              Departure (Local Time)
-            </span>
-            <span className="font-mono text-[10px] normal-case text-slate-500">
-              Sent as ISO UTC
-            </span>
-          </label>
-          <input
-            id="departure-input"
-            type="datetime-local"
-            value={departureLocal}
-            onChange={(e) => setDepartureLocal(e.target.value)}
-            disabled={isLoading}
-            className="w-full rounded-lg border border-slate-700/80 bg-slate-900 px-3 py-2 text-sm text-slate-100 transition [color-scheme:dark] focus:border-sky-500 focus:ring-2 focus:ring-sky-500/25 focus:outline-none disabled:opacity-60"
-          />
-        </div>
-
-        {/* Load Weight (lbs) + Quick-Select Chips */}
-        <div>
-          <label
-            htmlFor="load-weight-input"
-            className="mb-1 flex items-center justify-between text-[11px] font-medium uppercase tracking-wide text-slate-400"
-          >
-            <span className="flex items-center gap-1.5">
-              <Scale className="h-3.5 w-3.5 text-orange-400" />
-              Load Weight (lbs)
-            </span>
-            {numericWeight > 40000 ? (
-              <span className="font-mono text-[10px] normal-case text-orange-400">
-                &gt;40k wind override active
-              </span>
-            ) : numericWeight > 30000 ? (
-              <span className="font-mono text-[10px] normal-case text-amber-400">
-                &gt;30k severe wind override
-              </span>
-            ) : null}
-          </label>
-          <input
-            id="load-weight-input"
-            type="number"
-            min={1}
-            step={1}
-            value={loadWeight}
-            onChange={(e) => setLoadWeight(e.target.value)}
-            placeholder="35000"
-            disabled={isLoading}
-            className="w-full rounded-lg border border-slate-700/80 bg-slate-900 px-3 py-2 font-mono text-sm text-slate-100 placeholder-slate-500 transition focus:border-sky-500 focus:ring-2 focus:ring-sky-500/25 focus:outline-none disabled:opacity-60"
-          />
-          <div className="mt-1.5 grid grid-cols-3 gap-1.5">
-            {LOAD_PRESETS.map((preset) => {
-              const isSelected = numericWeight === preset.value;
-              return (
-                <button
-                  key={preset.label}
-                  type="button"
-                  disabled={isLoading}
-                  onClick={() => setLoadWeight(String(preset.value))}
-                  className={`cursor-pointer rounded-md border px-2 py-1.5 text-center transition disabled:cursor-not-allowed disabled:opacity-50 ${
-                    isSelected
-                      ? "border-sky-500/60 bg-sky-500/15 text-sky-200"
-                      : "border-slate-800 bg-slate-900/90 text-slate-400 hover:border-slate-700 hover:text-slate-200"
-                  }`}
-                >
-                  <div className="text-[11px] font-semibold">{preset.label}</div>
-                  <div className="font-mono text-[10px] text-slate-400">
-                    {preset.detail}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Checkpoint Interval Segmented Toggle */}
-        <div>
-          <span className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-slate-400">
-            <Route className="h-3.5 w-3.5 text-sky-400" />
-            Checkpoint Interval
-          </span>
-          <div className="grid grid-cols-3 rounded-lg border border-slate-800 bg-slate-900 p-1">
-            {INTERVAL_OPTIONS.map((interval) => {
-              const isActive = intervalMiles === interval;
-              return (
-                <button
-                  key={interval}
-                  type="button"
-                  disabled={isLoading}
-                  onClick={() => setIntervalMiles(interval)}
-                  className={`cursor-pointer rounded-md py-1.5 font-mono text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
-                    isActive
-                      ? "bg-sky-500 text-slate-950 shadow-sm"
-                      : "text-slate-400 hover:text-slate-200"
-                  }`}
-                >
-                  {interval} mi
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Inline Error Banner */}
+      {/* Zone 3: Action */}
+      <div className="space-y-3 border-b border-[#1E1E22] p-4">
         {displayError && (
           <div
             role="alert"
-            className="flex items-start gap-2.5 rounded-lg border border-red-500/45 bg-red-950/65 px-3 py-2.5 text-xs text-red-100"
+            className="flex items-start gap-2 rounded-md border border-red-500/35 bg-red-950/35 px-3 py-2 text-xs text-red-100"
           >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
+            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-400" />
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="font-semibold text-red-200">
+                <span className="font-medium text-red-200">
                   {displayError.title}
                 </span>
                 {displayError.status ? (
-                  <span className="rounded bg-red-900/80 px-1.5 py-0.5 font-mono text-[10px] text-red-200">
+                  <span className="font-mono text-[10px] tabular-nums text-red-300">
                     HTTP {displayError.status}
                   </span>
                 ) : null}
               </div>
-              <p className="mt-0.5 leading-relaxed text-red-200/90">
+              <p className="mt-0.5 leading-snug text-red-200/80">
                 {displayError.message}
               </p>
             </div>
           </div>
         )}
 
-        {/* Submit Button */}
         <button
           type="submit"
           disabled={isLoading}
-          className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-sky-500 px-4 py-2.5 text-sm font-semibold text-slate-950 shadow-md shadow-sky-500/15 transition hover:bg-sky-400 active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-sky-500/50 disabled:text-slate-900"
+          className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-md bg-[#FAFAFA] px-4 py-2 text-sm font-medium text-[#09090B] transition-colors hover:bg-[#E4E4E7] disabled:cursor-not-allowed disabled:opacity-55"
         >
           {isLoading ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" />
-              Analyzing Corridor Weather…
+              Analyzing Routes...
             </>
           ) : (
             <>
@@ -353,8 +340,7 @@ export default function DispatchForm({
             </>
           )}
         </button>
-      </form>
-    </section>
+      </div>
+    </form>
   );
 }
-
