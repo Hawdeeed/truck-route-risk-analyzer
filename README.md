@@ -45,7 +45,7 @@ flowchart LR
 1. **Dispatch Form (`frontend/`)** sends `{ origin, destination, departure_datetime, load_weight_lbs, interval_miles }` to `POST /api/routes/analyze/`.
 2. **Geocoding (`routing/services/geocoding.py`)** resolves addresses sequentially via OpenStreetMap Nominatim with a custom `User-Agent`, shared `requests.Session`, and 15-minute `LocMemCache`.
 3. **Multi-Route Fetching & Spatial Sampling (`routing/services/routing.py`)** fetches up to 3 distinct route alternatives via OpenRouteService (`driving-hgv`) when `ORS_API_KEY` is configured or falls back to public OSRM (`alternatives=3`), caches raw routes before sampling, and interpolates exact `(lat, lon)`, cumulative distance, segment distance, and UTC `eta` every `10`, `25`, or `50` miles.
-4. **Batched Weather Forecasting (`routing/services/weather.py`)** rounds coordinates to 2-decimal grid cells, deduplicates across all routes, batch-queries Open-Meteo for `wind_speed_10m` (mph), `rain` (in/hr), and `snowfall` (in/hr), matches the forecast hour closest to each checkpoint's `eta`, and fetches a padded 6×6 corridor grid for the 0–48h heatmap.
+4. **Batched Weather Forecasting (`routing/services/weather.py`)** rounds coordinates to `0.1°` (1-decimal) meteorological grid cells, deduplicates across all routes, batch-queries Open-Meteo for `wind_speed_10m` (mph), `rain` (in/hr), and `snowfall` (in/hr), matches the forecast hour closest to each checkpoint's `eta`, and fetches a padded `4×4` corridor grid for the 0–48h heatmap (with automatic `429` retry and graceful degradation).
 5. **Risk Engine (`routing/services/risk_engine.py`)** classifies each checkpoint, applies heavy-load wind overrides, scores mileage per risk tier, ranks routes using a strict 5-tier priority hierarchy, and returns a plain-English `recommendation_reason` (plus `critical_warning` if all routes fail viability).
 
 ---
@@ -57,8 +57,8 @@ flowchart LR
 | **Backend** | Python 3.10+, Django 5.2, Django REST Framework, `django-cors-headers`, `requests`, `polyline`, `python-dotenv`, Gunicorn, WhiteNoise |
 | **Frontend** | React 19, TypeScript 5.7, Vite 6, Tailwind CSS v4, `lucide-react` |
 | **Mapping & Visualization** | MapLibre GL JS (WebGL multi-route polylines, severity-coded checkpoint popovers, 60fps 0–48h weather heatmap), Esri World Dark Gray basemap |
-| **External APIs** | OpenStreetMap Nominatim (geocoding), OpenRouteService / public OSRM (routing), Open-Meteo Hourly Forecast API (weather) |
-| **Testing** | `pytest`, `pytest-django`, DRF `APIClient` (92 unit, service, and end-to-end integration tests — zero live network calls) |
+| **External APIs** | OpenStreetMap Nominatim (geocoding), Photon by Komoot (city autocomplete), OpenRouteService / public OSRM (routing), Open-Meteo Hourly Forecast API (weather) |
+| **Testing** | `pytest`, `pytest-django`, DRF `APIClient` (93 unit, service, and end-to-end integration tests — zero live network calls) |
 | **Containerization** | Docker, Docker Compose |
 
 ---
@@ -109,6 +109,7 @@ Routes are ranked and `recommended_route_id` is selected strictly in this **5-ti
 ### Structured Error Codes (`POST /api/routes/analyze/`)
 - **`400 Bad Request`**: Serializer validation error or unresolved location (`error_code: "address_not_found"`).
 - **`422 Unprocessable Entity`**: Unreachable or transoceanic route (`error_code: "unreachable_route"`).
+- **`429 Too Many Requests`**: Upstream weather provider rate limit (`error_code: "weather_rate_limited"`).
 - **`504 Gateway Timeout`**: Upstream Nominatim, ORS/OSRM, or Open-Meteo timeout (`*_timeout`).
 - **`502 Bad Gateway`**: Upstream provider error (`*_error`).
 
@@ -150,7 +151,7 @@ The backend will start at **http://127.0.0.1:8000**.
 cd backend
 pytest -v
 ```
-Runs all **92 unit, service, and API integration tests** offline (all external HTTP calls are mocked).
+Runs all **93 unit, service, and API integration tests** offline (all external HTTP calls are mocked).
 
 #### 3. Frontend (Vite + React + TypeScript)
 ```bash
