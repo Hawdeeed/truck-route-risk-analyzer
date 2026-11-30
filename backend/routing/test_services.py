@@ -457,3 +457,68 @@ def test_fetch_corridor_weather_heatmap_48h_grid():
     first_hour = heatmap["grid_points"][0]["hourly"][0]
     assert set(first_hour.keys()) == {"time", "wind_speed_10m", "rain", "snowfall"}
 
+
+def test_open_meteo_429_falls_back_to_met_norway():
+    clear_weather_cache()
+    base_time = datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc)
+
+    route = RouteAlternative(
+        route_id="route_1",
+        provider="osrm",
+        geometry={"type": "LineString", "coordinates": [[-90.0, 40.0], [-90.0, 40.0]]},
+        encoded_polyline="r1",
+        total_distance_miles=0.0,
+        total_duration_seconds=0.0,
+    )
+    sample_route_checkpoints(route, departure_datetime=base_time, interval_miles=25)
+
+    met_payload = {
+        "properties": {
+            "timeseries": [
+                {
+                    "time": "2026-11-30T12:00:00Z",
+                    "data": {
+                        "instant": {
+                            "details": {
+                                "wind_speed": 10.0,        # 10 m/s ~= 22.37 mph
+                                "air_temperature": -2.0,   # freezing -> snowfall
+                            }
+                        },
+                        "next_1_hours": {
+                            "details": {"precipitation_amount": 2.54}  # 0.1 in liquid * 10 = 1.0 in/hr snow
+                        },
+                    },
+                },
+                {
+                    "time": "2026-11-30T13:00:00Z",
+                    "data": {
+                        "instant": {
+                            "details": {
+                                "wind_speed": 5.0,
+                                "air_temperature": 10.0,   # above freezing -> rain
+                            }
+                        },
+                        "next_1_hours": {
+                            "details": {"precipitation_amount": 5.08}  # 0.2 in/hr rain
+                        },
+                    },
+                },
+            ]
+        }
+    }
+
+    session = MagicMock()
+    session.get.side_effect = [
+        _mock_response({"error": True, "reason": "Too Many Requests"}, status_code=429),
+        _mock_response(met_payload, status_code=200),
+    ]
+
+    weather_map = fetch_weather_for_routes([route], session=session)
+    cp_weather = weather_map["route_1"][0]
+
+    assert cp_weather.wind_speed_10m == pytest.approx(22.37, rel=1e-2)
+    assert cp_weather.rain == pytest.approx(0.0)
+    assert cp_weather.snowfall == pytest.approx(1.0, rel=1e-2)
+    assert session.get.call_count == 2
+    assert "api.met.no" in session.get.call_args_list[1].args[0]
+

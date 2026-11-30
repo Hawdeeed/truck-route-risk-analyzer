@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+import logging
 import math
-import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -15,14 +15,35 @@ from django.core.cache import cache
 
 from .routing import Checkpoint, RouteAlternative
 
+logger = logging.getLogger(__name__)
+
 OPEN_METEO_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
+MET_NORWAY_FORECAST_URL = "https://api.met.no/weatherapi/locationforecast/2.0/compact"
+MET_NORWAY_USER_AGENT = (
+    "TruckRouteRiskAnalyzer/1.0 (https://github.com/Hawdeeed/truck-route-risk-analyzer)"
+)
 HOURLY_VARIABLES = ("wind_speed_10m", "rain", "snowfall")
 DEFAULT_TIMEOUT_SECONDS = 10
 MAX_BATCH_SIZE = 50
 GRID_PRECISION_DECIMALS = 1
 CACHE_TTL_SECONDS = 900  # 15 minutes
+OPEN_METEO_COOLDOWN_KEY = "weather:open_meteo_cooldown:v1"
+OPEN_METEO_COOLDOWN_SECONDS = 300  # 5-minute circuit breaker on 429
 MAX_FORECAST_DAYS = 16
-RATE_LIMIT_RETRY_DELAY_SECONDS = 1.2
+MET_NORWAY_MAX_WORKERS = 6
+
+MPS_TO_MPH = 2.23693629
+MM_TO_INCH = 1.0 / 25.4
+FREEZING_SNOW_THRESHOLD_C = 0.5
+SNOW_LIQUID_TO_DEPTH_RATIO = 10.0
+
+_MET_SESSION = requests.Session()
+_MET_SESSION.headers.update(
+    {
+        "User-Agent": MET_NORWAY_USER_AGENT,
+        "Accept": "application/json",
+    }
+)
 
 
 class WeatherError(Exception):
@@ -132,6 +153,140 @@ def _parse_location_forecast(
     )
 
 
+def _parse_met_norway_forecast(
+    payload: dict[str, Any],
+    forecast_days: int,
+) -> _CachedForecast:
+    """Parse MET Norway Locationforecast 2.0 compact JSON into ``_CachedForecast``."""
+    timeseries = payload.get("properties", {}).get("timeseries")
+    if not isinstance(timeseries, list) or not timeseries:
+        raise WeatherError("MET Norway response missing 'properties.timeseries'.")
+
+    times: list[datetime] = []
+    wind_list: list[float] = []
+    rain_list: list[float] = []
+    snow_list: list[float] = []
+
+    for entry in timeseries:
+        raw_time = entry.get("time")
+        if not raw_time:
+            continue
+        ts = _ensure_utc(datetime.fromisoformat(str(raw_time).replace("Z", "+00:00")))
+        data = entry.get("data", {})
+        instant = data.get("instant", {}).get("details", {})
+
+        wind_mph = _safe_float(instant.get("wind_speed")) * MPS_TO_MPH
+        temp_c = _safe_float(instant.get("air_temperature"))
+
+        next_1h = data.get("next_1_hours", {}).get("details", {})
+        next_6h = data.get("next_6_hours", {}).get("details", {})
+        if "precipitation_amount" in next_1h:
+            precip_mm_hr = _safe_float(next_1h.get("precipitation_amount"))
+        elif "precipitation_amount" in next_6h:
+            precip_mm_hr = _safe_float(next_6h.get("precipitation_amount")) / 6.0
+        else:
+            precip_mm_hr = 0.0
+
+        if precip_mm_hr > 0.0 and temp_c <= FREEZING_SNOW_THRESHOLD_C:
+            rain_in_hr = 0.0
+            snow_in_hr = precip_mm_hr * MM_TO_INCH * SNOW_LIQUID_TO_DEPTH_RATIO
+        else:
+            rain_in_hr = precip_mm_hr * MM_TO_INCH
+            snow_in_hr = 0.0
+
+        times.append(ts)
+        wind_list.append(wind_mph)
+        rain_list.append(rain_in_hr)
+        snow_list.append(snow_in_hr)
+
+    if not times:
+        raise WeatherError("MET Norway response contained no valid forecast timestamps.")
+
+    return _CachedForecast(
+        forecast_days=forecast_days,
+        times=tuple(times),
+        wind_speed_10m=tuple(wind_list),
+        rain=tuple(rain_list),
+        snowfall=tuple(snow_list),
+    )
+
+
+def _fetch_met_norway_cell(
+    cell: tuple[float, float],
+    *,
+    forecast_days: int,
+    timeout: int = DEFAULT_TIMEOUT_SECONDS,
+    session: Optional[requests.Session] = None,
+) -> tuple[tuple[float, float], _CachedForecast]:
+    http_client = session or _MET_SESSION
+    params = {
+        "lat": f"{cell[0]:.{GRID_PRECISION_DECIMALS}f}",
+        "lon": f"{cell[1]:.{GRID_PRECISION_DECIMALS}f}",
+    }
+    headers = {
+        "User-Agent": MET_NORWAY_USER_AGENT,
+        "Accept": "application/json",
+    }
+
+    try:
+        response = http_client.get(
+            MET_NORWAY_FORECAST_URL,
+            params=params,
+            headers=headers,
+            timeout=timeout,
+        )
+        response.raise_for_status()
+        payload = response.json()
+    except requests.Timeout as exc:
+        raise WeatherTimeoutError(
+            "Weather forecast fallback (MET Norway) timed out. Please try again."
+        ) from exc
+    except (requests.RequestException, ValueError) as exc:
+        raise WeatherError(f"MET Norway fallback request failed: {exc}") from exc
+
+    return cell, _parse_met_norway_forecast(payload, forecast_days=forecast_days)
+
+
+def _fetch_met_norway_batch(
+    cells: Sequence[tuple[float, float]],
+    *,
+    forecast_days: int,
+    timeout: int = DEFAULT_TIMEOUT_SECONDS,
+    session: Optional[requests.Session] = None,
+) -> dict[tuple[float, float], _CachedForecast]:
+    """Fetch weather for a sequence of grid cells from MET Norway (concurrently when unmocked)."""
+    if not cells:
+        return {}
+
+    parsed: dict[tuple[float, float], _CachedForecast] = {}
+    if session is not None or len(cells) == 1:
+        for cell in cells:
+            key, forecast = _fetch_met_norway_cell(
+                cell,
+                forecast_days=forecast_days,
+                timeout=timeout,
+                session=session,
+            )
+            parsed[key] = forecast
+        return parsed
+
+    max_workers = min(MET_NORWAY_MAX_WORKERS, len(cells))
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        futures = [
+            executor.submit(
+                _fetch_met_norway_cell,
+                cell,
+                forecast_days=forecast_days,
+                timeout=timeout,
+            )
+            for cell in cells
+        ]
+        for future in futures:
+            key, forecast = future.result()
+            parsed[key] = forecast
+    return parsed
+
+
 def _fetch_open_meteo_batch(
     cells: Sequence[tuple[float, float]],
     *,
@@ -139,9 +294,17 @@ def _fetch_open_meteo_batch(
     timeout: int = DEFAULT_TIMEOUT_SECONDS,
     session: Optional[requests.Session] = None,
 ) -> dict[tuple[float, float], _CachedForecast]:
-    """Fetch a single batch of grid cells from Open-Meteo in one HTTP request."""
+    """Fetch a batch of grid cells from Open-Meteo, falling back to MET Norway on HTTP 429."""
     if not cells:
         return {}
+
+    # If Open-Meteo recently rate-limited this server IP, route directly to MET Norway during cooldown.
+    if session is None and cache.get(OPEN_METEO_COOLDOWN_KEY):
+        return _fetch_met_norway_batch(
+            cells,
+            forecast_days=forecast_days,
+            timeout=timeout,
+        )
 
     params = {
         "latitude": ",".join(f"{lat:.{GRID_PRECISION_DECIMALS}f}" for lat, _ in cells),
@@ -154,39 +317,45 @@ def _fetch_open_meteo_batch(
     }
 
     http_client = session or requests
-    last_exc: Optional[Exception] = None
-    payload: Any = None
-
-    for attempt in range(2):
-        try:
-            response = http_client.get(
-                OPEN_METEO_FORECAST_URL,
-                params=params,
-                timeout=timeout,
+    try:
+        response = http_client.get(
+            OPEN_METEO_FORECAST_URL,
+            params=params,
+            timeout=timeout,
+        )
+        if response.status_code == 429:
+            logger.warning(
+                "Open-Meteo returned HTTP 429; falling back to MET Norway for %d cell(s).",
+                len(cells),
             )
-            if response.status_code == 429:
-                if attempt == 0 and session is None:
-                    time.sleep(RATE_LIMIT_RETRY_DELAY_SECONDS)
-                    continue
-                raise WeatherRateLimitError(
-                    "Weather forecast provider (Open-Meteo) is temporarily rate-limiting requests. "
-                    "Please wait a few seconds and try again."
+            if session is None:
+                cache.set(
+                    OPEN_METEO_COOLDOWN_KEY,
+                    True,
+                    timeout=OPEN_METEO_COOLDOWN_SECONDS,
                 )
-            response.raise_for_status()
-            payload = response.json()
-            break
-        except WeatherRateLimitError:
-            raise
-        except requests.Timeout as exc:
-            raise WeatherTimeoutError(
-                "Weather forecast service (Open-Meteo) timed out. Please try again."
-            ) from exc
-        except (requests.RequestException, ValueError) as exc:
-            last_exc = exc
-            break
-
-    if payload is None:
-        raise WeatherError(f"Open-Meteo request failed: {last_exc}") from last_exc
+            try:
+                return _fetch_met_norway_batch(
+                    cells,
+                    forecast_days=forecast_days,
+                    timeout=timeout,
+                    session=session,
+                )
+            except WeatherError as fallback_exc:
+                raise WeatherRateLimitError(
+                    "Weather forecast provider (Open-Meteo) is temporarily rate-limiting requests "
+                    f"and fallback failed: {fallback_exc}"
+                ) from fallback_exc
+        response.raise_for_status()
+        payload = response.json()
+    except (WeatherRateLimitError, WeatherTimeoutError):
+        raise
+    except requests.Timeout as exc:
+        raise WeatherTimeoutError(
+            "Weather forecast service (Open-Meteo) timed out. Please try again."
+        ) from exc
+    except (requests.RequestException, ValueError) as exc:
+        raise WeatherError(f"Open-Meteo request failed: {exc}") from exc
 
     # Open-Meteo returns a dict for 1 location and a list of dicts for >1 locations.
     if isinstance(payload, dict):
